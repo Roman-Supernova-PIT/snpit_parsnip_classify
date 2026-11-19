@@ -1,0 +1,8 @@
+name: snpit-parsnip-classify
+channels:
+  - conda-forge
+dependencies:
+  - python=3.14
+  - pip
+  - pip:
+      - -e .[dev]

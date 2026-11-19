@@ -1,0 +1,165 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and format (ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install ruff
+        run: pip install ruff==0.17.4
+      - name: Lint
+        run: ruff check --output-format=github .
+      - name: Check formatting
+        run: ruff format --check --diff .
+
+  typecheck:
+    name: Type check (mypy)
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # The package is installed with the sibling snpit_spec_* packages (they ship py.typed), so mypy checks
+      # against their real types, plus the optional runtime extras (anything but `dev`) of this package.
+      # The PyPI torch wheel for Linux pulls in several GB of CUDA libraries; the CPU-only build is enough.
+      - name: Install CPU-only PyTorch
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install the package, its runtime extras, mypy and the PyYAML stubs
+        run: |
+          python - <<'EOF' > requirements-typecheck.txt
+          import tomllib
+          project = tomllib.load(open("pyproject.toml", "rb"))["project"]
+          requirements = []
+          for extra, extra_requirements in project.get("optional-dependencies", {}).items():
+              if extra != "dev":
+                  requirements += extra_requirements
+          print("\n".join(r for r in requirements if not r.startswith("snpit_spec_")))
+          EOF
+          pip install -e . -r requirements-typecheck.txt mypy==2.4.1 types-PyYAML==6.0.12.20261103
+      - name: Type check
+        run: mypy
+
+  test:
+    name: Tests (pytest)
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # The PyPI torch wheel for Linux pulls in several GB of CUDA libraries; the CPU-only build is enough.
+      - name: Install CPU-only PyTorch
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install the package with its dev extras
+        run: pip install -e ".[dev]"
+      - name: Run the tests
+        if: ${{ hashFiles('tests/**/*.py') != '' }}
+        run: pytest -v tests
+
+  build:
+    name: Build and distribution check
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Build the sdist and wheel
+        run: |
+          pip install build==1.6.1 twine==7.0.0
+          python -m build
+      - name: Check the package metadata
+        run: twine check --strict dist/*
+      - name: Check that every tracked package file is in the wheel
+        run: |
+          python - <<'EOF'
+          import glob
+          import subprocess
+          import sys
+          import tomllib
+          import zipfile
+
+          # The import package, which differs from the distribution name here.
+          name = next(iter(tomllib.load(open("pyproject.toml", "rb"))["tool"]["setuptools"]["package-data"]))
+          wheel = glob.glob("dist/*.whl")[0]
+          names = set(zipfile.ZipFile(wheel).namelist())
+          tracked = subprocess.check_output(["git", "ls-files", f"src/{name}"], text=True).split()
+          missing = [f for f in tracked if f.removeprefix("src/") not in names]
+          if missing:
+              sys.exit(f"Tracked files under src/{name} missing from the wheel:\n  " + "\n  ".join(missing))
+          print(f"{wheel}: all {len(tracked)} tracked files under src/{name}/ are in the wheel")
+          EOF
+      - name: Install the wheel in a clean virtualenv and smoke-test it
+        run: |
+          python -m venv "$RUNNER_TEMP/smoke"
+          "$RUNNER_TEMP/smoke/bin/pip" install torch --index-url https://download.pytorch.org/whl/cpu
+          "$RUNNER_TEMP/smoke/bin/pip" install dist/*.whl
+          # Run from outside the checkout so the source tree cannot shadow the installed package.
+          cd "$RUNNER_TEMP"
+          PATH="$RUNNER_TEMP/smoke/bin:$PATH" python - "$GITHUB_WORKSPACE/pyproject.toml" <<'EOF'
+          import importlib
+          import importlib.metadata
+          import subprocess
+          import sys
+          import tomllib
+
+          pyproject = tomllib.load(open(sys.argv[1], "rb"))
+          project = pyproject["project"]
+          package = next(iter(pyproject["tool"]["setuptools"]["package-data"]))
+          importlib.import_module(package)
+          print("imported", package, importlib.metadata.version(project["name"]))
+          for script in sorted(project.get("scripts", {})):
+              subprocess.run([script, "--help"], check=True, stdout=subprocess.DEVNULL)
+              print("ran", script, "--help")
+          EOF
+
+  secrets-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history is scanned, not just the latest commit.
+          fetch-depth: 0
+      # A pinned release binary, verified against its published SHA-256 (the same gitleaks version as
+      # the pre-commit hook in .pre-commit-config.yaml), instead of gitleaks-action.
+      - name: Install gitleaks
+        run: |
+          VERSION=8.30.1
+          SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan the full history for secrets
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --verbose --no-banner .'
