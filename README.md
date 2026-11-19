@@ -6,6 +6,12 @@ published on PyPI as `roman_snpit_parsnip`. Part of the Roman Supernova Project 
 
 Under development.
 
+> **Temporary: every light curve is classified at redshift z = 1.** The only classifier available matches a model
+> that takes the redshift as input (`roman_epoch350`), and the pipeline has no redshift for a transient yet. With such
+> a model the package fixes z = 1.0, prints a warning to stderr and lists it under `warnings` in every result.
+> Classifications of objects far from z = 1 are unreliable. This goes away once a model that predicts its own redshift
+> has a matching classifier.
+
 ## Installation
 
 Python 3.14 is required. Two dependencies, `sncosmo` and `extinction`, have no Python 3.14 wheels on PyPI yet, so pip

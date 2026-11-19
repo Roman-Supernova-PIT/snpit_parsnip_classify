@@ -37,6 +37,7 @@ def build_result(
     redshift: float,
     redshift_error: float | None,
     probabilities: dict[str, float],
+    warnings: list[str] | None = None,
 ) -> dict[str, Any]:
     """Assemble the result of one light curve, with its most probable class.
 
@@ -56,6 +57,8 @@ def build_result(
         Uncertainty of the predicted redshift; None for an input redshift.
     probabilities : dict of str to float
         Probability of each class, in the classifier's order.
+    warnings : list of str, optional
+        Caveats that apply to this result, such as an assumed redshift; none by default.
 
     Returns
     -------
@@ -90,6 +93,7 @@ def build_result(
         "classification": best_label,
         "probability": clean_probabilities[best_label],
         "all_probabilities": clean_probabilities,
+        "warnings": list(warnings or []),
     }
 
 
@@ -124,7 +128,10 @@ def to_text(result: dict[str, Any]) -> str:
     """
     lines: list[str] = []
     for key, value in result.items():
-        if key == "all_probabilities":
+        if key == "warnings":
+            lines.append(f"{key}:" + ("" if value else " none"))
+            lines.extend(f"  - {message}" for message in value)
+        elif key == "all_probabilities":
             lines.append(f"{key}:")
             for label, probability in value.items():
                 lines.append(f"  {label}: {probability}")

@@ -8,7 +8,23 @@ from astropy.table import Table
 
 from snpit_parsnip.bands import normalize_band, split_by_model_bands
 
-REQUIRED_COLUMNS: tuple[str, ...] = ("mjd", "band", "flux", "flux_err", "zpt")
+REQUIRED_COLUMNS: tuple[str, ...] = ("mjd", "band", "flux", "flux_err")
+
+# TEMPORARY. The only classifier available was trained on a model that takes the redshift as
+# input, and the pipeline has no redshift for a transient, so every light curve given to such a
+# model is placed at this redshift. Classifications of objects far from it are unreliable.
+# Remove once a model that predicts its own redshift has a matching classifier.
+ASSUMED_REDSHIFT: float = 1.0
+
+# Milky Way E(B-V) sent to ParSNIP for every light curve, whatever the file's ``mwebv``. The
+# available model and classifier were trained without a Milky Way correction (mwebv = 0), so
+# the features match training only with 0. Open question: a new model may be trained with it.
+MWEBV: float = 0.0
+ASSUMED_REDSHIFT_WARNING: str = (
+    f"redshift fixed at z={ASSUMED_REDSHIFT} for every light curve (temporary placeholder: the "
+    "model needs an input redshift and none is available); classifications of objects far "
+    f"from z={ASSUMED_REDSHIFT} are unreliable"
+)
 
 # ParSNIP reads these host-galaxy keys from every light curve of a model that predicts its own
 # redshift. They feed only its training loss, or an encoder input when `input_redshift` is also
@@ -20,52 +36,29 @@ class LightCurveError(ValueError):
     """A light curve that cannot be classified."""
 
 
-def scale_to_zeropoint(
-    flux: np.ndarray, flux_err: np.ndarray, zpt: np.ndarray, target_zeropoint: float
-) -> tuple[np.ndarray, np.ndarray]:
-    """Scale each measurement to the target zero point: ``x * 10**(0.4 * (target - zpt))``.
-
-    Parameters
-    ----------
-    flux, flux_err : numpy.ndarray
-        Flux and its uncertainty, each on its own row's zero point.
-    zpt : numpy.ndarray
-        AB zero point of each row.
-    target_zeropoint : float
-        Zero point of the result, the model's ``zeropoint`` setting.
-
-    Returns
-    -------
-    flux, flux_err : numpy.ndarray
-        New arrays on the target zero point; the inputs are not changed.
-    """
-    factor = 10.0 ** (0.4 * (target_zeropoint - zpt))
-    return flux * factor, flux_err * factor
-
-
 def prepare_light_curve(
     table: Table,
     model_lookup: dict[str, str],
-    target_zeropoint: float,
     predicts_redshift: bool,
     default_object_id: str,
 ) -> tuple[Table, list[str]]:
     """Validate an input table and build the light curve ParSNIP reads.
 
     The result has the columns ``time``, ``flux``, ``fluxerr`` and ``band`` (the model's
-    spelling), with flux on the model's zero point, and the metadata ParSNIP needs.
+    spelling), with ``flux`` and ``flux_err`` passed on unchanged, and the metadata ParSNIP
+    needs. The flux is already on the scale the model was trained on (SNANA ``FLUXCAL``); a
+    ``zpt`` column, each exposure's instrumental zero point, is ignored.
 
     Parameters
     ----------
     table : astropy.table.Table
-        One object's observations: ``mjd``, ``band``, ``flux``, ``flux_err``, ``zpt``, and
-        optional metadata ``name``, ``mwebv`` and ``redshift_final``.
+        One object's observations: ``mjd``, ``band``, ``flux``, ``flux_err``, and optional
+        metadata ``name``. A ``mwebv`` in the metadata is ignored (see `MWEBV`).
     model_lookup : dict of str to str
         The model's bands, from `snpit_parsnip.bands.model_band_lookup`.
-    target_zeropoint : float
-        The model's ``zeropoint`` setting.
     predicts_redshift : bool
-        The model's ``predict_redshift`` setting. If False, ``redshift_final`` is required.
+        The model's ``predict_redshift`` setting. If False, the redshift is set to
+        `ASSUMED_REDSHIFT` (temporary; any redshift in the metadata is ignored).
     default_object_id : str
         Object id to use when the metadata has no ``name``, usually the file stem.
 
@@ -79,17 +72,14 @@ def prepare_light_curve(
     Raises
     ------
     LightCurveError
-        If a required column is missing, the table is empty, ``mjd`` or ``zpt`` is not
-        finite, a band is not a Roman filter, no row is left in the model's bands, no flux is
-        positive, or the model needs a redshift that the metadata lacks.
+        If a required column is missing, the table is empty, ``mjd`` is not finite, a band
+        is not a Roman filter, no row is left in the model's bands, or no flux is positive.
     """
     _check_columns(table)
     mjd = _float_column(table, "mjd")
-    zpt = _float_column(table, "zpt")
     flux = _float_column(table, "flux")
     flux_err = _float_column(table, "flux_err")
     _check_finite(mjd, "mjd")
-    _check_finite(zpt, "zpt")
     bands = _normalized_bands(table)
     messages: list[str] = []
 
@@ -109,15 +99,12 @@ def prepare_light_curve(
             f"No observation left in the model's bands ({', '.join(model_lookup)}) "
             "with a finite flux and flux_err"
         )
-    scaled_flux, scaled_flux_err = scale_to_zeropoint(
-        flux[keep], flux_err[keep], zpt[keep], target_zeropoint
-    )
-    if not (scaled_flux > 0).any():
+    if not (flux[keep] > 0).any():
         raise LightCurveError("No observation has a positive flux, so ParSNIP cannot scale it")
 
     kept_bands = [model_lookup[band] for band, kept in zip(bands, keep, strict=True) if kept]
     light_curve = Table(
-        {"time": mjd[keep], "flux": scaled_flux, "fluxerr": scaled_flux_err, "band": kept_bands}
+        {"time": mjd[keep], "flux": flux[keep], "fluxerr": flux_err[keep], "band": kept_bands}
     )
     light_curve.meta = _parsnip_metadata(table.meta, predicts_redshift, default_object_id)
     return light_curve, messages
@@ -181,14 +168,13 @@ def _normalized_bands(table: Table) -> list[str]:
 def _parsnip_metadata(
     input_meta: dict[str, Any], predicts_redshift: bool, default_object_id: str
 ) -> dict[str, Any]:
-    """Build the metadata ParSNIP reads: object id, Milky Way extinction and redshift keys."""
+    """Build the metadata ParSNIP reads: object id, Milky Way E(B-V) and the redshift keys."""
     name = input_meta.get("name")
     has_name = name is not None and str(name).strip() != ""
     meta: dict[str, Any] = {"object_id": str(name).strip() if has_name else default_object_id}
 
-    if "mwebv" in input_meta:
-        mwebv = _finite_float(input_meta["mwebv"], "mwebv")
-        meta["mwebv"] = mwebv
+    # Fixed for every light curve to match training; see MWEBV.
+    meta["mwebv"] = MWEBV
 
     if predicts_redshift:
         # No redshift is assumed (the model predicts its own); see HOST_REDSHIFT_KEYS.
@@ -196,21 +182,6 @@ def _parsnip_metadata(
         for key in HOST_REDSHIFT_KEYS:
             meta[key] = math.nan
     else:
-        if "redshift_final" not in input_meta:
-            raise LightCurveError(
-                "The model needs a redshift (predict_redshift is false), "
-                "but the metadata has no 'redshift_final'"
-            )
-        meta["redshift"] = _finite_float(input_meta["redshift_final"], "redshift_final")
+        # TEMPORARY: see ASSUMED_REDSHIFT. The caller warns once per batch.
+        meta["redshift"] = ASSUMED_REDSHIFT
     return meta
-
-
-def _finite_float(value: Any, name: str) -> float:
-    """Convert a metadata value to a finite float, or fail naming the key."""
-    try:
-        number = float(value)
-    except (TypeError, ValueError) as error:
-        raise LightCurveError(f"Metadata {name!r} is not a number: {value!r}") from error
-    if not math.isfinite(number):
-        raise LightCurveError(f"Metadata {name!r} is not finite: {value!r}")
-    return number

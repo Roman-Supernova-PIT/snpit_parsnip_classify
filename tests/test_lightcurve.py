@@ -6,11 +6,12 @@ from astropy.table import MaskedColumn, Table
 
 from snpit_parsnip.bands import model_band_lookup
 from snpit_parsnip.lightcurve import (
+    ASSUMED_REDSHIFT,
     HOST_REDSHIFT_KEYS,
+    MWEBV,
     LightCurveError,
     observation_counts,
     prepare_light_curve,
-    scale_to_zeropoint,
 )
 
 LOOKUP = model_band_lookup(["f062", "f087", "f106", "f129", "f158", "f184"])
@@ -31,39 +32,9 @@ def prepare(table, predicts_redshift=True):
     return prepare_light_curve(
         table,
         LOOKUP,
-        target_zeropoint=25.0,
         predicts_redshift=predicts_redshift,
         default_object_id="file_stem",
     )
-
-
-# Zero-point scaling
-
-
-def test_scaling_matches_a_hand_computed_value():
-    # 10**(0.4 * (25 - 27.5)) = 10**-1 = 0.1
-    flux, flux_err = scale_to_zeropoint(
-        np.array([1000.0]), np.array([50.0]), np.array([27.5]), target_zeropoint=25.0
-    )
-    np.testing.assert_allclose(flux, [100.0])
-    np.testing.assert_allclose(flux_err, [5.0])
-
-
-def test_scaling_uses_each_rows_own_zero_point():
-    flux, flux_err = scale_to_zeropoint(
-        np.array([1.0, 1.0, 1.0]),
-        np.array([2.0, 2.0, 2.0]),
-        np.array([25.0, 30.0, 32.5]),
-        target_zeropoint=25.0,
-    )
-    np.testing.assert_allclose(flux, [1.0, 10**-2.0, 10**-3.0])
-    np.testing.assert_allclose(flux_err, [2.0, 2 * 10**-2.0, 2 * 10**-3.0])
-
-
-def test_scaling_does_not_change_its_inputs():
-    flux = np.array([1000.0])
-    scale_to_zeropoint(flux, np.array([1.0]), np.array([30.0]), 25.0)
-    assert flux[0] == 1000.0
 
 
 # A valid light curve
@@ -78,11 +49,18 @@ def test_prepared_light_curve_has_parsnip_columns_and_model_band_names():
     assert messages == []
 
 
-def test_flux_and_error_are_scaled_to_the_target_zero_point():
-    table = make_table(rows=[(60000.0, "F106", 1000.0, 50.0, 30.0)])
+def test_flux_and_error_are_passed_on_unchanged_whatever_the_zpt():
+    rows = [(60000.0, "F106", 1000.0, 50.0, 30.0), (60001.0, "F158", 20.0, 2.0, 33.9)]
+    light_curve, _ = prepare(make_table(rows=rows))
+    np.testing.assert_array_equal(light_curve["flux"], [1000.0, 20.0])
+    np.testing.assert_array_equal(light_curve["fluxerr"], [50.0, 2.0])
+
+
+def test_a_table_without_zpt_is_accepted():
+    table = make_table()
+    table.remove_column("zpt")
     light_curve, _ = prepare(table)
-    np.testing.assert_allclose(light_curve["flux"], [10.0])
-    np.testing.assert_allclose(light_curve["fluxerr"], [0.5])
+    assert len(light_curve) == 3
 
 
 def test_a_single_observation_is_accepted():
@@ -134,19 +112,17 @@ def test_a_numeric_name_becomes_a_string():
     assert light_curve.meta["object_id"] == "1004163"
 
 
-def test_mwebv_is_passed_on_when_present():
-    light_curve, _ = prepare(make_table(mwebv=0.05))
-    assert light_curve.meta["mwebv"] == 0.05
+@pytest.mark.parametrize("meta", [{}, {"mwebv": 0.05}, {"mwebv": float("nan")}])
+def test_mwebv_is_always_zero_whatever_the_metadata(meta):
+    # Matches the training of the available model (no Milky Way correction).
+    light_curve, _ = prepare(make_table(**meta))
+    assert light_curve.meta["mwebv"] == MWEBV == 0.0
 
 
-def test_mwebv_is_left_out_when_absent():
-    light_curve, _ = prepare(make_table())
-    assert "mwebv" not in light_curve.meta
-
-
-def test_a_non_finite_mwebv_is_rejected():
-    with pytest.raises(LightCurveError, match="'mwebv' is not finite"):
-        prepare(make_table(mwebv=float("nan")))
+def test_metadata_keys_are_the_same_whatever_the_input_metadata():
+    bare, _ = prepare(make_table())
+    full, _ = prepare(make_table(name="x", mwebv=0.1, redshift_final=1.0))
+    assert list(bare.meta) == list(full.meta)
 
 
 def test_a_redshift_predicting_model_gets_no_redshift_even_if_one_is_given():
@@ -156,20 +132,16 @@ def test_a_redshift_predicting_model_gets_no_redshift_even_if_one_is_given():
         assert math.isnan(light_curve.meta[key])
 
 
-def test_a_model_needing_a_redshift_gets_redshift_final():
-    light_curve, _ = prepare(make_table(redshift_final=2.3), predicts_redshift=False)
-    assert light_curve.meta["redshift"] == 2.3
+def test_the_assumed_redshift_is_one():
+    # TEMPORARY placeholder; this test goes when the hard-coded redshift is removed.
+    assert ASSUMED_REDSHIFT == 1.0
+
+
+@pytest.mark.parametrize("meta", [{}, {"redshift_final": 2.3}, {"redshift_final": "unknown"}])
+def test_a_model_needing_a_redshift_gets_the_assumed_one_whatever_the_metadata(meta):
+    light_curve, _ = prepare(make_table(**meta), predicts_redshift=False)
+    assert light_curve.meta["redshift"] == ASSUMED_REDSHIFT
     assert not any(key in light_curve.meta for key in HOST_REDSHIFT_KEYS)
-
-
-def test_a_model_needing_a_redshift_rejects_a_light_curve_without_one():
-    with pytest.raises(LightCurveError, match="needs a redshift"):
-        prepare(make_table(), predicts_redshift=False)
-
-
-def test_a_model_needing_a_redshift_rejects_a_non_numeric_one():
-    with pytest.raises(LightCurveError, match="'redshift_final' is not a number"):
-        prepare(make_table(redshift_final="unknown"), predicts_redshift=False)
 
 
 # Dropped rows (warnings)
@@ -209,7 +181,7 @@ def test_masked_flux_counts_as_non_finite():
 # Rejected light curves
 
 
-@pytest.mark.parametrize("column", ["mjd", "band", "flux", "flux_err", "zpt"])
+@pytest.mark.parametrize("column", ["mjd", "band", "flux", "flux_err"])
 def test_a_missing_required_column_is_rejected(column):
     table = make_table()
     table.remove_column(column)
@@ -222,18 +194,17 @@ def test_an_empty_table_is_rejected():
         prepare(make_table()[:0])
 
 
-@pytest.mark.parametrize("column", ["mjd", "zpt"])
-def test_a_non_finite_mjd_or_zpt_is_rejected(column):
+def test_a_non_finite_mjd_is_rejected():
     table = make_table()
-    table[column][1] = np.nan
-    with pytest.raises(LightCurveError, match=f"'{column}' has 1 non-finite"):
+    table["mjd"][1] = np.nan
+    with pytest.raises(LightCurveError, match="'mjd' has 1 non-finite"):
         prepare(table)
 
 
 def test_a_non_numeric_column_is_rejected():
     table = make_table()
-    table["zpt"] = ["a", "b", "c"]
-    with pytest.raises(LightCurveError, match="'zpt' is not numeric"):
+    table["flux"] = ["a", "b", "c"]
+    with pytest.raises(LightCurveError, match="'flux' is not numeric"):
         prepare(table)
 
 

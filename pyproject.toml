@@ -46,6 +46,9 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["moto[s3]", "pytest", "ruff", "mypy", "pre-commit", "build", "twine"]
 
+[project.scripts]
+snpit-parsnip-classify = "snpit_parsnip.cli:main"
+
 [project.urls]
 Repository = "https://github.com/Roman-Supernova-PIT/snpit_parsnip_classify"
 Issues = "https://github.com/Roman-Supernova-PIT/snpit_parsnip_classify/issues"
@@ -77,7 +80,7 @@ testpaths = ["tests"]
 python_version = "3.14"
 files = ["src"]
 
-# astropy ships no type information.
+# None of these packages ships type information.
 [[tool.mypy.overrides]]
-module = ["astropy", "astropy.*"]
+module = ["astropy", "astropy.*", "parsnip", "lcdata", "boto3", "botocore", "botocore.*"]
 ignore_missing_imports = true
