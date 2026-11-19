@@ -1,0 +1,77 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "roman_snpit_parsnip"
+version = "0.1.0"
+description = "Classify transient light curves with ParSNIP: type probabilities and redshift, from one observation upward."
+readme = "README.md"
+requires-python = ">=3.14"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [
+    {name = 'Roman SN PIT Developers', email = 'help@romansnpit.com'},
+]
+keywords = [
+    'ParSNIP',
+    'supernova',
+    'classification',
+    'light curve',
+    'Roman',
+]
+classifiers = [
+    'Intended Audience :: Science/Research',
+    'Natural Language :: English',
+    'Operating System :: OS Independent',
+    'Programming Language :: Python',
+    'Programming Language :: Python :: 3',
+    'Programming Language :: Python :: 3.14',
+    'Topic :: Scientific/Engineering :: Astronomy',
+]
+# scikit-learn, lightgbm and numpy are pinned to the versions the classifier pickle was saved with.
+dependencies = [
+    "astro-parsnip",
+    "boto3",
+    "huggingface_hub",
+    "scikit-learn~=1.9",
+    "lightgbm>=4,<5",
+    "numpy>=2",
+    # astropy's Parquet reader needs both pandas and pyarrow; nothing else installs them.
+    "pandas",
+    "pyarrow",
+]
+
+[project.optional-dependencies]
+dev = ["moto[s3]", "pytest", "ruff", "mypy", "pre-commit", "build", "twine"]
+
+[project.urls]
+Repository = "https://github.com/Roman-Supernova-PIT/snpit_parsnip_classify"
+Issues = "https://github.com/Roman-Supernova-PIT/snpit_parsnip_classify/issues"
+"Hugging Face model" = "https://huggingface.co/Roman-Supernova-PIT/snpit-parsnip"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+snpit_parsnip = ["py.typed"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+extend-exclude = ["scratch"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "ANN"]
+# ANN401: explicit `Any` is deliberate for untyped JSON values.
+ignore = ["ANN401"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.14"
+files = ["src"]

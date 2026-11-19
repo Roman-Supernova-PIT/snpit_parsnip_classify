@@ -1,0 +1,21 @@
+# Local commit checks (install once per clone: `pip install pre-commit && pre-commit install`).
+# Identical in every snpit_spec_* repository. The ruff `rev` must match the ruff pin in
+# .github/workflows/ci.yml; the same gitleaks scan runs in CI as an audit.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=500]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.4
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
