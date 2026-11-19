@@ -4,7 +4,23 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Flux is no longer rescaled by `zpt`: `flux` and `flux_err` reach ParSNIP unchanged, the scale the models were
+  trained on (SNANA `FLUXCAL`). `zpt` is no longer required. `ModelSettings.zeropoint` is removed.
+- TEMPORARY: a model that takes the redshift as input gets z = 1.0 for every light curve (`ASSUMED_REDSHIFT`);
+  `redshift_final` is ignored. A warning goes to stderr once per batch, and each result lists it under the new
+  `warnings` field (empty otherwise).
+- `mwebv` is always 0 (no Milky Way correction), whatever the file says, matching how the available model and
+  classifier were trained. May change with a new model.
+
 ### Added
+- Fetchers behind `ArtifactFetcher`: local files, S3 (`S3Fetcher`, downloads to a temporary folder) and Hugging
+  Face Hub (`HuggingFaceFetcher`, honours `HF_HUB_CACHE` and `HF_HUB_OFFLINE`); `sha256_of`.
+- `ParsnipEngine` behind `ClassifierEngine`: loads the model and classifier once, preprocesses each light curve on its
+  own (a light curve ParSNIP rejects fails alone), predicts and classifies the rest in one dataset. Rejects a model
+  that needs a host photo-z as input.
+- `classify_batch` and `classify`, and the `snpit-parsnip-classify` command (JSON Lines or text on stdout; warnings,
+  failures and library output on stderr; exit codes 0, 1, 2). `--model` and `--classifier` are required.
 - Pure core: `uris` (local paths, `s3://`, `hf://owner/repo/file[@revision]`), `bands` (Roman band names to the
   `F106` style, match observations to a model's bands), `lightcurve` (validation, per-row zero-point scaling to the
   model's zero point, the metadata ParSNIP reads) and `result` (one result per light curve, JSON line or text).

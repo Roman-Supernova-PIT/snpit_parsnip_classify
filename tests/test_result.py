@@ -47,6 +47,7 @@ def test_result_has_every_field_in_the_documented_order():
         "classification",
         "probability",
         "all_probabilities",
+        "warnings",
     ]
     assert result["model"] == "models/m.pt"
     assert result["classifier_sha256"] == "bb"
@@ -119,5 +120,17 @@ def test_text_lists_fields_then_indented_probabilities():
     assert lines[0] == "input: lc/1004163.parquet"
     assert "redshift_error: null" in lines
     assert "classification: SN1a" in lines
-    assert lines[-4:] == ["all_probabilities:", "  91bg: 0.01", "  SN1a: 0.85", "  CCSN: 0.14"]
+    assert lines[-5:-1] == ["all_probabilities:", "  91bg: 0.01", "  SN1a: 0.85", "  CCSN: 0.14"]
+    assert lines[-1] == "warnings: none"
     assert not text.endswith("\n")
+
+
+def test_warnings_default_to_an_empty_list():
+    assert make_result()["warnings"] == []
+
+
+def test_warnings_are_carried_and_listed_in_text():
+    result = make_result(warnings=["redshift fixed"])
+    assert result["warnings"] == ["redshift fixed"]
+    assert json.loads(to_json_line(result))["warnings"] == ["redshift fixed"]
+    assert to_text(result).splitlines()[-2:] == ["warnings:", "  - redshift fixed"]
