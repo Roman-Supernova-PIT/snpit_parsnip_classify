@@ -32,6 +32,7 @@ classifiers = [
 # scikit-learn, lightgbm and numpy are pinned to the versions the classifier pickle was saved with.
 dependencies = [
     "astro-parsnip",
+    "astropy",
     "boto3",
     "huggingface_hub",
     "scikit-learn~=1.9",
@@ -75,3 +76,8 @@ testpaths = ["tests"]
 [tool.mypy]
 python_version = "3.14"
 files = ["src"]
+
+# astropy ships no type information.
+[[tool.mypy.overrides]]
+module = ["astropy", "astropy.*"]
+ignore_missing_imports = true
