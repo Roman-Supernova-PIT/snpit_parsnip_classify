@@ -6,6 +6,7 @@ from astropy.table import Table
 
 from snpit_parsnip.engine import ClassifierEngine, ModelSettings, Prediction, RedshiftRequirement
 from snpit_parsnip.fetch import ArtifactFetcher, FetchError, Fetchers, LocalFetcher
+from snpit_parsnip.result import REDSHIFT_PREDICTED
 from snpit_parsnip.uris import Location
 
 DEFAULT_SETTINGS = ModelSettings(
@@ -43,7 +44,7 @@ class FakeEngine(ClassifierEngine):
                 predictions[object_id] = Prediction(
                     redshift=1.5,
                     redshift_error=0.25,
-                    redshift_source="predicted",
+                    redshift_source=REDSHIFT_PREDICTED,
                     probabilities=dict(PROBABILITIES),
                 )
         return predictions, failures

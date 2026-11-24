@@ -10,7 +10,13 @@ from typing import Any
 from astropy.table import Table
 
 from snpit_parsnip.bands import model_band_lookup
-from snpit_parsnip.engine import ClassifierEngine, ModelSettings, ParsnipEngine, Prediction
+from snpit_parsnip.engine import (
+    ClassifierEngine,
+    ModelSettings,
+    ParsnipEngine,
+    Prediction,
+    check_redshift_requirement,
+)
 from snpit_parsnip.fetch import FetchError, Fetchers, default_fetchers, sha256_of
 from snpit_parsnip.lightcurve import LightCurveError, observation_counts, prepare_light_curve
 from snpit_parsnip.result import ArtifactProvenance, ResultError, build_result
@@ -170,7 +176,14 @@ def run_batch(
     -------
     results, failures
         As in `classify_batch`.
+
+    Raises
+    ------
+    EngineError
+        If the model needs a redshift input, which this version cannot give.
     """
+    # Any engine may be passed here, so check again what ParsnipEngine.load already checks.
+    check_redshift_requirement(settings.redshift_requirement, provenance.model)
     model_lookup = model_band_lookup(list(settings.bands))
     prepared: list[_PreparedInput] = []
     failures: dict[int, str] = {}

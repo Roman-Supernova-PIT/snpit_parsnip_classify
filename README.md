@@ -35,9 +35,10 @@ pip install --force-reinstall --no-deps "astro-parsnip @ git+https://github.com/
 In a container (AWS Lambda, ECS, a batch job) the model and classifier are downloaded from Hugging Face **once, when
 the image is built**, and stored in the image as a Hugging Face cache. At run time `HF_HUB_OFFLINE=1` stops every
 network call: a model given as `hf://<repo>/<file>@<full commit hash>` is read from the cache in the image, so a new
-container never downloads it. Pin the full 40-character commit hash, which lets the lookup go straight to the cached
-file; a branch or tag name needs the network to resolve. If a file is missing from the image, classification fails at
-once with a clear error instead of trying to download it.
+container never downloads it. Pin the full 40-character commit hash: it names exactly the files that were tested, and
+the lookup goes straight to them. (A branch or tag also resolves offline, through the cache's record of the commit it
+pointed to at build time, but the name alone does not say which files that was.) If a file is missing from the image,
+classification fails at once with a clear error instead of trying to download it.
 
 A sketch of the steps (not a tested Dockerfile; adapt the base image and install steps):
 

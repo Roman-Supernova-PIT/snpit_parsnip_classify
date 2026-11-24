@@ -1,3 +1,5 @@
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,7 @@ from snpit_parsnip.engine import (
     redshift_requirement,
     settings_from_model,
 )
+from snpit_parsnip.result import REDSHIFT_PREDICTED
 
 MODEL = Path("model.pt")
 
@@ -79,8 +82,8 @@ def test_predictions_are_matched_to_classifications_by_object_id():
     results = predictions_by_object(predictions, classifications, ["SN1a", "KN"])
     # The classification table lists "b" first; each object keeps its own values.
     assert results == {
-        "a": Prediction(1.0, 0.1, "predicted", {"SN1a": 0.2, "KN": 0.8}),
-        "b": Prediction(2.0, 0.2, "predicted", {"SN1a": 0.9, "KN": 0.1}),
+        "a": Prediction(1.0, 0.1, REDSHIFT_PREDICTED, {"SN1a": 0.2, "KN": 0.8}),
+        "b": Prediction(2.0, 0.2, REDSHIFT_PREDICTED, {"SN1a": 0.9, "KN": 0.1}),
     }
 
 
@@ -91,6 +94,44 @@ def test_probabilities_follow_the_class_name_order():
     )
     results = predictions_by_object(predictions, classifications, ["KN", "SN1a"])
     assert list(results["a"].probabilities) == ["KN", "SN1a"]
+
+
+def make_engine_with(monkeypatch, model_settings):
+    """A ParsnipEngine whose artifact loaders return stand-ins; records classifier loads."""
+    # load() imports parsnip; a stand-in module keeps PyTorch out of the unit tests.
+    monkeypatch.setitem(sys.modules, "parsnip", types.ModuleType("parsnip"))
+    engine = ParsnipEngine(MODEL, Path("c.pkl"))
+    classifier_loads = []
+    monkeypatch.setattr(
+        engine, "_load_model", lambda parsnip: types.SimpleNamespace(settings=model_settings)
+    )
+    monkeypatch.setattr(
+        engine, "_load_classifier", lambda parsnip: classifier_loads.append(1) or object()
+    )
+    return engine, classifier_loads
+
+
+def test_a_rejected_model_is_not_kept_and_its_classifier_is_not_loaded(monkeypatch):
+    engine, classifier_loads = make_engine_with(
+        monkeypatch, {"bands": ["f106"], "predict_redshift": False}
+    )
+    with pytest.raises(EngineError, match="redshift requirement 'redshift'"):
+        engine.load()
+    assert engine.model is None
+    assert engine.classifier is None
+    assert classifier_loads == []
+    with pytest.raises(EngineError, match="not loaded"):
+        engine.classify([])
+
+
+def test_a_supported_model_is_kept_with_its_classifier(monkeypatch):
+    engine, classifier_loads = make_engine_with(
+        monkeypatch, {"bands": ["f106"], "predict_redshift": True}
+    )
+    settings = engine.load()
+    assert settings.redshift_requirement is RedshiftRequirement.NONE
+    assert engine.model is not None
+    assert classifier_loads == [1]
 
 
 def test_threads_must_be_positive():

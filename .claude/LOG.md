@@ -248,3 +248,13 @@
 - **Built:** `ASSUMED_REDSHIFT` and its warning removed; `prepare_light_curve` lost `predicts_redshift`; the redshift
   keys are set only in `_parsnip_metadata`. 163 unit tests pass; the 7 integration tests pass with the no-z pair;
   `roman_epoch350` is rejected at load (exit 1, requirement `redshift`).
+
+### 2026-11-24 (later, 3): review fixes on PR 6
+
+- **Fixed:** `ParsnipEngine.load` now checks the model's settings before unpickling the classifier and keeps neither
+  artifact unless both load and the model is supported, so a rejected model cannot reach `classify()` (it raised a raw
+  `KeyError` there). `run_batch` checks the redshift requirement too, for engines other than `ParsnipEngine`; both use
+  `check_redshift_requirement`.
+- **Fixed:** the redshift-source values are defined once in `result.py` (`REDSHIFT_PREDICTED`, `REDSHIFT_INPUT`).
+- **Corrected:** the README said a branch or tag revision needs the network offline; huggingface_hub 2.4.0 resolves it
+  from the cached `refs/` record. The full commit hash is still recommended, because it names the tested files.

@@ -4,7 +4,7 @@ import math
 import pytest
 
 from snpit_parsnip.classify import load_engine, run_batch
-from snpit_parsnip.engine import EngineError
+from snpit_parsnip.engine import EngineError, ModelSettings, RedshiftRequirement
 from snpit_parsnip.fetch import FetchError, Fetchers, LocalFetcher, sha256_of
 from snpit_parsnip.result import ArtifactProvenance
 from snpit_parsnip.uris import LocationError, S3Object
@@ -182,6 +182,17 @@ def test_load_engine_reports_a_bad_location():
 
 
 # Redshift
+
+
+def test_a_batch_with_an_unsupported_model_is_refused(tmp_path):
+    path = write_light_curve(tmp_path / "lc.parquet")
+    settings = ModelSettings(
+        bands=DEFAULT_SETTINGS.bands, redshift_requirement=RedshiftRequirement.REDSHIFT
+    )
+    engine = FakeEngine(settings)
+    with pytest.raises(EngineError, match="redshift requirement 'redshift'"):
+        run([path], engine=engine, settings=settings)
+    assert engine.batches == []
 
 
 def test_no_redshift_is_given_to_the_model_and_no_warning_is_raised(tmp_path, caplog):

@@ -9,6 +9,8 @@ from typing import Any
 
 from astropy.table import Table
 
+from snpit_parsnip.result import REDSHIFT_PREDICTED
+
 MODEL_SUFFIX = ".pt"
 
 # Errors that loading a pickled artifact can raise: an unreadable or truncated file, a pickle
@@ -42,8 +44,6 @@ class RedshiftRequirement(Enum):
 
 # Requirements this version can serve; the others need a redshift input it does not have yet.
 SUPPORTED_REDSHIFT_REQUIREMENTS: tuple[RedshiftRequirement, ...] = (RedshiftRequirement.NONE,)
-
-REDSHIFT_PREDICTED = "predicted"
 
 
 @dataclass(frozen=True)
@@ -153,9 +153,14 @@ class ParsnipEngine(ClassifierEngine):
         # parsnip imports PyTorch, which is slow: import it only when an engine is loaded.
         import parsnip
 
-        self.model = self._load_model(parsnip)
-        self.classifier = self._load_classifier(parsnip)
-        return settings_from_model(self.model.settings, self.model_path)
+        model = self._load_model(parsnip)
+        # Check the model before unpickling the classifier, and keep neither if either fails, so
+        # a rejected model can never be used by classify().
+        settings = settings_from_model(model.settings, self.model_path)
+        classifier = self._load_classifier(parsnip)
+        self.model = model
+        self.classifier = classifier
+        return settings
 
     def classify(self, light_curves: list[Table]) -> tuple[dict[str, Prediction], dict[str, str]]:
         """Classify prepared light curves (see `ClassifierEngine.classify`)."""
@@ -240,16 +245,34 @@ def settings_from_model(settings: dict[str, Any], model_path: Path) -> ModelSett
     if missing:
         raise EngineError(f"Model {model_path} has no setting(s) {', '.join(missing)}")
     requirement = redshift_requirement(settings)
-    if requirement not in SUPPORTED_REDSHIFT_REQUIREMENTS:
-        raise EngineError(
-            f"Model {model_path} needs a redshift input for every light curve (redshift "
-            f"requirement {requirement.value!r}); only models that predict their own redshift "
-            "are supported"
-        )
+    check_redshift_requirement(requirement, str(model_path))
     return ModelSettings(
         bands=tuple(str(band) for band in settings["bands"]),
         redshift_requirement=requirement,
     )
+
+
+def check_redshift_requirement(requirement: RedshiftRequirement, model: str) -> None:
+    """Fail if this version cannot give a model the redshift input it needs.
+
+    Parameters
+    ----------
+    requirement : RedshiftRequirement
+        The model's requirement.
+    model : str
+        The model, for the error message.
+
+    Raises
+    ------
+    EngineError
+        If the requirement is not in `SUPPORTED_REDSHIFT_REQUIREMENTS`.
+    """
+    if requirement not in SUPPORTED_REDSHIFT_REQUIREMENTS:
+        raise EngineError(
+            f"Model {model} needs a redshift input for every light curve (redshift "
+            f"requirement {requirement.value!r}); only models that predict their own redshift "
+            "are supported"
+        )
 
 
 def redshift_requirement(settings: dict[str, Any]) -> RedshiftRequirement:

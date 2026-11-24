@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from typing import Any
 
 # Where a result's redshift comes from: predicted by ParSNIP, or given to the model.
-REDSHIFT_SOURCES: tuple[str, ...] = ("predicted", "input")
+REDSHIFT_PREDICTED = "predicted"
+REDSHIFT_INPUT = "input"
+REDSHIFT_SOURCES: tuple[str, ...] = (REDSHIFT_PREDICTED, REDSHIFT_INPUT)
 
 
 class ResultError(ValueError):
