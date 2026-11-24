@@ -75,6 +75,9 @@ ignore = ["ANN401"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "integration: slow tests with the real model and classifier; need SNPIT_PARSNIP_TEST_* (see tests/test_integration.py)",
+]
 
 [tool.mypy]
 python_version = "3.14"

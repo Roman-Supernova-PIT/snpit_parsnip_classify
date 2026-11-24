@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Integration tests (`pytest -m integration`) with the real model and classifier on the reference light curves: every
+  input, the first epoch and a single row of `1004163` give valid results; repeat runs agree; the CLI prints one JSON
+  line per input. Skipped unless `SNPIT_PARSNIP_TEST_MODEL`, `SNPIT_PARSNIP_TEST_CLASSIFIER` and
+  `SNPIT_PARSNIP_TEST_DATA` name local files.
+
 ### Changed
 - Flux is no longer rescaled by `zpt`: `flux` and `flux_err` reach ParSNIP unchanged, the scale the models were
   trained on (SNANA `FLUXCAL`). `zpt` is no longer required. `ModelSettings.zeropoint` is removed.

@@ -200,3 +200,14 @@
   line with D4, D7, D9 and D25.
 - **Left alone:** the copies and the `repos.txt`/README registration on the local design branch in
   `snpit_pipeline_design` (nothing deleted there).
+
+### 2026-11-24: build step 4, integration tests
+
+- **Decided (user):** artifacts come from environment variables and the tests skip without them (CI skips them); the
+  interim epoch350 pair is used; beyond section 10, check all five reference SNe in one batch, the z = 1 warning, and
+  that a repeat run agrees. No check of which class comes out (it will change with the model).
+- **Assumed:** a third variable, `SNPIT_PARSNIP_TEST_DATA`, names the folder of reference light curves, since section
+  10 keeps them out of git. "First epoch" is every row within 1 day of the first `mjd`; the "single row" is the
+  brightest row in a model band.
+- **Built:** `tests/test_integration.py` (7 tests, marker `integration`). With the converted epoch350 and
+  `roman_parsnip_classifier.pkl` all 7 pass locally in about 10 s, including the single-row light curve (D22).

@@ -31,5 +31,5 @@
 - Observations in bands the model lacks are dropped with a warning, never an error (spec D13). stdout carries only results, as JSON Lines (spec D14, section 4.4). In a batch, a failed file is reported on stderr and set aside; the exit code is 1.
 
 ## Environment & Commands
-- Conda env `snpit-parsnip-classify` (Python 3.14): `conda activate snpit-parsnip-classify`; `pip install -e ".[dev]"`; `pytest -v tests/`; `ruff check src/ tests/`; `ruff format src/ tests/`; `mypy`.
+- Conda env `snpit-parsnip-classify` (Python 3.14): `conda activate snpit-parsnip-classify`; `pip install -e ".[dev]"`; `pytest -v tests/` (integration tests skip unless `SNPIT_PARSNIP_TEST_MODEL`, `SNPIT_PARSNIP_TEST_CLASSIFIER` and `SNPIT_PARSNIP_TEST_DATA` are set; run them with `pytest -m integration`); `ruff check src/ tests/`; `ruff format src/ tests/`; `mypy`.
 - Distribution check: `python -m build` then `twine check dist/*`.
