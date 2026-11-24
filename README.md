@@ -21,3 +21,13 @@ compiles them from source: a C compiler must be installed (Xcode Command Line To
 conda env create -f environment.yml
 conda activate snpit-parsnip-classify
 ```
+
+## Tests
+
+```bash
+pytest
+```
+
+The integration tests load the real model and classifier and are skipped unless three environment variables name local
+files: `SNPIT_PARSNIP_TEST_MODEL` (`.pt`), `SNPIT_PARSNIP_TEST_CLASSIFIER` (pickle) and `SNPIT_PARSNIP_TEST_DATA` (a
+folder of reference light curves including `1004163.parquet`). Run only those with `pytest -m integration`.
