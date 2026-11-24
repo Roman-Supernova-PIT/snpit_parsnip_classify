@@ -28,9 +28,8 @@ def build_parser() -> argparse.ArgumentParser:
             "classified input; warnings and failures go to stderr."
         ),
         epilog=(
-            "TEMPORARY: with a model that takes the redshift as input, every light curve is "
-            "classified at z=1.0 (no redshift is available yet). A warning is printed and each "
-            "result lists it under 'warnings'. Objects far from z=1 are classified unreliably."
+            "The model must predict its own redshift; a model that needs a redshift input is "
+            "not supported yet."
         ),
     )
     parser.add_argument(

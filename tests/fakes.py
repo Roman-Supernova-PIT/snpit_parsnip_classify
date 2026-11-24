@@ -4,12 +4,14 @@ from pathlib import Path
 
 from astropy.table import Table
 
-from snpit_parsnip.engine import ClassifierEngine, ModelSettings, Prediction
+from snpit_parsnip.engine import ClassifierEngine, ModelSettings, Prediction, RedshiftRequirement
 from snpit_parsnip.fetch import ArtifactFetcher, FetchError, Fetchers, LocalFetcher
+from snpit_parsnip.result import REDSHIFT_PREDICTED
 from snpit_parsnip.uris import Location
 
 DEFAULT_SETTINGS = ModelSettings(
-    bands=("f062", "f087", "f106", "f129", "f158", "f184"), predicts_redshift=True
+    bands=("f062", "f087", "f106", "f129", "f158", "f184"),
+    redshift_requirement=RedshiftRequirement.NONE,
 )
 PROBABILITIES = {"SN1a": 0.7, "CCSN": 0.2, "KN": 0.1}
 
@@ -40,7 +42,10 @@ class FakeEngine(ClassifierEngine):
                 failures[object_id] = "ParSNIP cannot use this light curve: test"
             else:
                 predictions[object_id] = Prediction(
-                    redshift=1.5, redshift_error=0.25, probabilities=dict(PROBABILITIES)
+                    redshift=1.5,
+                    redshift_error=0.25,
+                    redshift_source=REDSHIFT_PREDICTED,
+                    probabilities=dict(PROBABILITIES),
                 )
         return predictions, failures
 

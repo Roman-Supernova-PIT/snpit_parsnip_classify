@@ -21,7 +21,6 @@ from astropy.table import Table
 
 from snpit_parsnip import cli
 from snpit_parsnip.classify import classify_batch
-from snpit_parsnip.lightcurve import ASSUMED_REDSHIFT_WARNING
 
 ENV_VARIABLES = (
     "SNPIT_PARSNIP_TEST_MODEL",
@@ -125,13 +124,12 @@ def test_results_carry_the_hashes_of_the_artifacts(batch, artifacts):
     assert len({result["classifier_sha256"] for result in results}) == 1
 
 
-def test_an_input_redshift_model_flags_every_result(batch):
-    # TEMPORARY: the interim model takes the redshift as input, so z = 1 is assumed.
+def test_every_redshift_is_predicted_without_a_warning(batch):
     _, results, _ = batch
     for result in results:
-        if result["redshift_error"] is None:
-            assert result["redshift"] == 1.0
-            assert result["warnings"] == [ASSUMED_REDSHIFT_WARNING]
+        assert result["redshift_source"] == "predicted"
+        assert math.isfinite(result["redshift_error"])
+        assert result["warnings"] == []
 
 
 def test_the_same_file_gives_the_same_result_in_a_new_batch(batch, artifacts, reference_files):

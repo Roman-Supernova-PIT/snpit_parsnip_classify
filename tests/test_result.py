@@ -25,6 +25,7 @@ def make_result(**overrides):
         "n_bands": 4,
         "redshift": 2.25,
         "redshift_error": 0.5,
+        "redshift_source": "predicted",
         "probabilities": {"91bg": 0.01, "SN1a": 0.85, "CCSN": 0.14},
     }
     arguments.update(overrides)
@@ -44,6 +45,7 @@ def test_result_has_every_field_in_the_documented_order():
         "n_bands",
         "redshift",
         "redshift_error",
+        "redshift_source",
         "classification",
         "probability",
         "all_probabilities",
@@ -82,7 +84,14 @@ def test_numpy_values_become_plain_python_numbers():
 
 
 def test_an_input_redshift_has_no_error():
-    assert make_result(redshift_error=None)["redshift_error"] is None
+    result = make_result(redshift_error=None, redshift_source="input")
+    assert result["redshift_error"] is None
+    assert result["redshift_source"] == "input"
+
+
+def test_an_unknown_redshift_source_is_rejected():
+    with pytest.raises(ResultError, match="Unknown redshift source 'assumed'"):
+        make_result(redshift_source="assumed")
 
 
 def test_no_probabilities_is_rejected():

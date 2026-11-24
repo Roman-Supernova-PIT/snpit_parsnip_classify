@@ -1,10 +1,14 @@
 # Design Spec 001: ParSNIP Light-Curve Classifier (`snpit_parsnip_classify`)
 
-**Status:** Draft 8 (2026-11-24). Draft 6 approved by the user 2026-11-18; draft 7 adds the user's decisions of
+**Status:** Draft 9 (2026-11-24). Draft 6 approved by the user 2026-11-18; draft 7 adds the user's decisions of
 2026-11-19: no default artifacts until they are published (D23), and `sncosmo` and `extinction` built from source on
 Python 3.14 (D24). Draft 8 records the user's decisions of 2026-11-19 after build step 3: flux unscaled (D4), a
 temporary z = 1 (D7), the interim model (D9), `mwebv` = 0 (D25); and the move of this spec into the package repository
-(D1, 2026-11-24). Build steps 1 to 3 are merged. Items marked **[OPEN]** are undecided: ask
+(D1, 2026-11-24). Draft 9 records the user's decisions of 2026-11-24: the no-z model
+`roman_epoch245_noz_zp314` with its multiclass classifier (D9, D18), `mwebv` = 0 confirmed for it (D25), and
+astro-parsnip from a patched fork (D10, D26); the redshift requirement of a model and the output's
+`redshift_source` (D7, D16). The PyPI consequence of D26 is **[OPEN]**. Build steps 1 to 4
+are merged. Items marked **[OPEN]** are undecided: ask
 the user rather than choosing.
 **Author:** Roman Supernova Project Infrastructure Team
 **Target Module:** repository `Roman-Supernova-PIT/snpit_parsnip_classify`, import package `snpit_parsnip`, PyPI
@@ -55,25 +59,26 @@ handler and the container image, the light-curve assembly upstream (section 8).
 | D4 | **Flux is passed to ParSNIP unchanged; `zpt` is ignored.** Replaces the 2026-11-18 rule (scale each row by `10**(0.4 * (25 - zpt))`). The parquet `flux` equals the SNANA `FLUXCAL` the models were trained on: features from unscaled flux match `roman_sundial_predictions_full.csv` to 1e-4, and deep and wide visits of 2344746 agree only unscaled. `zpt` is each exposure's instrumental zero point (it tracks `sky_rms`). Scaling by it gives wrong redshifts with the no-z model and TDE/iax for all five reference SNe Ia with epoch350. The 2026-11-18 magnitude argument (about 22 mag for 1004163 if read as FLUXCAL) is unresolved, but does not change what the models expect. `zpt` is no longer required. | User, 2026-11-19 |
 | D5 | **Artifacts come from a public Hugging Face repository, or from a local path.** Once the artifacts are published, the package-level defaults are `hf://` URIs pinned to a full commit hash; until then there are no defaults (D23). The same defaults work inside a container with no network: the image carries the Hugging Face cache and sets `HF_HUB_OFFLINE=1` (section 5). An explicit local path or `s3://` URI is also accepted. | User, 2026-11-18 |
 | D6 | **Band names are normalized to the `F106` style** whatever the input uses: `Y106`, `Y106-Y`, `f106`, `roman::f106` and `F106` all become `F106` (rule in section 4.1). The model's own band list is normalized the same way to match each observation to the model. | User, 2026-11-17 |
-| D7 | **TEMPORARY: z = 1.0 for a model that takes the redshift as input.** Until a model that predicts its own redshift has a matching classifier, the package runs `roman_epoch350` (input redshift), and the pipeline has no redshift for a transient, so every light curve gets `ASSUMED_REDSHIFT = 1.0`; `redshift_final` is ignored. A warning goes to stderr once per batch, every result lists it in `warnings` (section 4.5), and the README and `--help` say so. To be removed with the hard-coding. A model that predicts its redshift uses none (as before). Replaces the 2026-11-17 rule (no redshift assumed; error without `redshift_final`). | User, 2026-11-19 |
+| D7 | **A model's redshift requirement is named, and only models that need none are supported for now.** From its settings, a model is one of `NONE` (`predict_redshift` true, `input_redshift` false: predicts its own redshift), `REDSHIFT` (`predict_redshift` false, whatever `input_redshift`: ParSNIP reads the redshift from each light curve) or `HOST_PHOTOZ` (both true: needs a host photometric redshift and its error as encoder inputs, and predicts the redshift). The engine reads it at load and rejects `REDSHIFT` and `HOST_PHOTOZ` with an `EngineError` naming the requirement (exit code 1); `redshift_final` is ignored. All redshift metadata sent to ParSNIP is set in one place (`lightcurve.py`). **Later, additive:** an optional `redshifts` argument of `classify_batch` (per input, a value and an optional error), which the caller resolves from wherever the redshift lives, and a matching CLI option; the requirement it serves is then no longer rejected, and an input without a redshift fails alone (D17). Every published model and classifier pair records its requirement and the redshift source it was trained with (section 5). Replaces the temporary z = 1.0 of 2026-11-19 (`ASSUMED_REDSHIFT` and its warning are removed). | User, 2026-11-24 |
 | D8 | **Labels are the classifier's own** (`Classifier.class_names`), never renamed. For the default classifier: `91bg`, `CCSN`, `KN`, `SLSN`, `SN1a`, `TDE`, `iax`, `ilot`, `pisn` (section 6). The README lists them. | User (build prompt) |
-| D9 | **Default model: `roman_epoch250_noz_sncosmo_filters.pt`** (section 7). Already in the format `parsnip.load_model` reads, with sncosmo band names; no checkpoint conversion. | User, 2026-11-18. **Interim (2026-11-19):** this model has no matching classifier, so the package is run with `roman_epoch350` converted by `parsnip-ref/train_parsnip.py convert` and `roman_parsnip_classifier.pkl`, at z = 1 (D7). |
-| D10 | **Runtime dependencies:** `astro-parsnip`, `astropy` (imported directly to read and build tables; added 2026-11-19 by the user), `boto3`, `huggingface_hub`, `pandas` and `pyarrow` (astropy 8's Parquet reader requires both and nothing else installs them; added 2026-11-19 by the user), and the libraries the classifier pickle needs at the versions it was saved with: `scikit-learn ~=1.9`, `lightgbm >=4,<5`, `numpy >=2` (section 6). A pickle of their objects may not load under other versions. **[OPEN]** the exact LightGBM minor version (the pickle records only its model format `v4`). | Proposed |
+| D9 | **Default model: `roman_epoch245_noz_zp314_sncosmo_filters.pt`** (section 7), from the trainer's repository `Roman_Earlylc_Classifications` (`using_parsnip/`, commit `e217dcd`). It predicts its own redshift, is already in the format `parsnip.load_model` reads, with sncosmo band names; no conversion. Replaces `roman_epoch250_noz_sncosmo_filters.pt` (2026-11-18, never given a classifier) and the interim `roman_epoch350` at z = 1 (2026-11-19). | User, 2026-11-24 |
+| D10 | **Runtime dependencies:** `astro-parsnip` (for now from the fork of D26), `astropy` (imported directly to read and build tables; added 2026-11-19 by the user), `boto3`, `huggingface_hub`, `pandas` and `pyarrow` (astropy 8's Parquet reader requires both and nothing else installs them; added 2026-11-19 by the user), and the libraries the classifier pickle needs at the versions it was saved with: `scikit-learn ~=1.9`, `lightgbm >=4,<5`, `numpy >=2` (section 6). A pickle of their objects may not load under other versions. **[OPEN]** the exact LightGBM minor version (the pickle records only its model format `v4`). | Proposed |
 | D11 | **Pickled artifacts are trusted code.** `parsnip.load_model` calls `torch.load(weights_only=False)` and `Classifier.load` calls `pickle.load`: loading either runs whatever the file contains. The README says so; the defaults are pinned to a commit of the project's own repository. | Proposed |
 | D12 | **One object per input file.** A result's `object_id` is the metadata `name`, else the file stem. | Proposed |
 | D13 | **Observations in bands the model does not know are dropped with a warning** on stderr naming the bands and the number of rows; never an error. A light curve with no observation left in the model's bands is an error for that file (nothing to classify). With the default model, `F213` and `F146` are dropped. | User, 2026-11-18 |
 | D14 | **stdout carries only results.** parsnip and LightGBM print to stdout; the CLI redirects their output to stderr while loading and predicting, so the JSON can be piped to `jq`. | Proposed |
 | D15 | **Provenance in each result:** the model and classifier as given (URI or path) and the SHA-256 of each file as loaded. | User, 2026-11-18 |
-| D16 | **Redshift in each result:** ParSNIP's `predicted_redshift` and `predicted_redshift_error`. With a model that takes the redshift as input, the input value and `null` for the error. | User, 2026-11-18 |
+| D16 | **Redshift in each result:** ParSNIP's `predicted_redshift` and `predicted_redshift_error`, and `redshift_source`: `"predicted"` (by ParSNIP, also for a `HOST_PHOTOZ` model) or `"input"` (the value given to a `REDSHIFT` model, with `null` for the error). Only `"predicted"` occurs until D7's redshift input exists; the field and the nullable error are in the contract now so that consumers handle them before they vary. The error is ParSNIP's own and is much smaller than the actual scatter: 0.008 to 0.010 against offsets up to 0.10 on the five reference SNe Ia (2026-11-24). | User, 2026-11-18 |
 | D17 | **Batch input:** the CLI takes one or more light-curve files; the library has `classify_batch`. The model and classifier are loaded once and ParSNIP predicts all light curves in one dataset (section 4.2). A file that fails is reported and set aside, the others are still classified (section 4.3). | User, 2026-11-18 |
-| D18 | **Default classifier: `roman_parsnip_classifier.pkl`**, supplied by the user (section 6). The package does not train classifiers; draft 3's training command is dropped because the classifier now exists. | User, 2026-11-18 |
+| D18 | **Default classifier: `roman_parsnip_classifier_multiclass.pkl`** from the same commit as the model of D9 (section 6), keeping the labels of D8. The binary `roman_parsnip_classifier_1aonly.pkl` (`SN1a`, `Other`) is not used. The package does not train classifiers. Replaces `roman_parsnip_classifier.pkl` (trained on `roman_epoch350`). | User, 2026-11-24 |
 | D19 | **License: BSD 3-Clause**, the scaffold's `LICENSE` copied byte for byte (copyright "Roman Supernova Project Infrastructure Team"), as the workspace rule requires. | User, 2026-11-18 |
 | D20 | **Published on PyPI as `roman_snpit_parsnip`** (normalized `roman-snpit-parsnip`; free on PyPI on 2026-11-18), **imported as `snpit_parsnip`**. The repository is made public before the first release. Release process in section 9. | User, 2026-11-18 |
 | D21 | **Hugging Face repository `Roman-Supernova-PIT/snpit-parsnip`** for the model, its classifier and the model card (section 5). | User, 2026-11-18 |
 | D22 | **A single observation is enough.** The package sets no minimum number of observations, epochs or bands; one row in a model band can be classified. ParSNIP itself accepts one observation (it needs at least one row in a model band and the time window). The one case it cannot handle is a light curve whose brightest flux is not positive: ParSNIP divides every flux by that peak, so the result would be meaningless; such a file fails with a clear reason instead (section 3). Each result reports `n_observations` and `n_bands` so a caller can judge how much data stood behind it. | User, 2026-11-18 |
 | D23 | **No default artifacts until they are published.** Nothing is on Hugging Face yet, so there is no commit to pin. Until then `--model` and `--classifier` are required CLI arguments, and `model_path` and `classifier_path` are required arguments of `classify` and `classify_batch`. `HuggingFaceFetcher` is built and unit-tested against a fake download function (section 10), with no live Hugging Face test. When the artifacts are published, the pinned defaults are added (build step 5); a required argument becoming optional breaks no caller. | User, 2026-11-19 |
 | D24 | **`sncosmo` and `extinction` are installed by pip from source on Python 3.14.** Neither has a CPython 3.14 wheel on PyPI (checked 2026-11-18: `sncosmo` 2.13.1 has no 3.14 wheel and no Linux wheel at all; `extinction` 0.4.10 has only free-threaded `cp314t` wheels), so pip compiles them, which needs a C compiler. `environment.yml` stays free of dependencies, as the workspace rule requires; conda-forge builds were considered and not chosen. The user asks the `sncosmo` developers for a 3.14 wheel before the AWS deployment; if none exists then, the Lambda image needs a compiler in a build stage (section 8). The README states the compiler requirement. | User, 2026-11-19 |
-| D25 | **No Milky Way extinction correction: `mwebv` = 0 for every light curve**, whatever the file's `mwebv`. `roman_epoch350` and its classifier were trained with `mwebv` = 0; the file's value moves the features by 3e-3 to 1e-2. May change with a new model (open question 4). | User, 2026-11-19 |
+| D25 | **No Milky Way extinction correction: `mwebv` = 0 for every light curve**, whatever the file's `mwebv`. `roman_epoch350` and its classifier were trained with `mwebv` = 0; the file's value moves the features by 3e-3 to 1e-2. Confirmed for the no-z pair of D9 and D18 (trained on unscaled `FLUXCAL` with `mwebv` = 0). | User, 2026-11-19; confirmed 2026-11-24 |
+| D26 | **astro-parsnip from a patched fork until PyPI has the fix.** astro-parsnip 1.4.3 (the latest on PyPI, and LSSTDESC/parsnip `main` on 2026-11-24) raises `UnboundLocalError` in `ParsnipModel._get_data` for every model with `input_redshift` false, so it cannot run the model of D9. The fork `benjaminrose/parsnip`, branch `fix-extra-input-data`, is upstream `main` (1.4.3 plus CI files) with one line added (`extra_input_data = []`); the dependency is `astro-parsnip @ git+https://github.com/benjaminrose/parsnip.git@<full commit hash>`. Back to the PyPI release once upstream ships the fix. **[OPEN]** PyPI rejects an upload whose dependencies use a direct URL, so no PyPI release (section 9) is possible while D26 holds. | User, 2026-11-24 |
 
 ---
 
@@ -85,15 +90,14 @@ A Parquet file that `astropy.table.Table.read` reads with its metadata (the form
 * **Required columns:** `mjd` (float), `band` (string, any style of D6), `flux`, `flux_err` (float), passed on unchanged (D4).
   Other columns (`zpt`, `NEA`, `sky_rms`, ...) are ignored.
 * **Optional metadata:** `name` (object id, D12). `mwebv` is ignored (always 0, D25) and `redshift_final` is ignored
-  for now (D7).
+  (D7).
 * **Rejected with an error for that file:** a missing required column, an empty table, a non-finite `mjd`, a
   band that D6 cannot read, no row left in the model's bands (D13), no row with a positive flux (D22).
   Rows with a non-finite `flux` or `flux_err` are dropped with a warning.
 * **Metadata sent to ParSNIP:** `object_id`, `mwebv` = 0 for every light curve (D25; every light curve of a
-  batch must carry the same keys because lcdata stacks them into one table), and the redshift keys: `redshift` = 1.0 for a model that takes it as input (D7). For a model that predicts its
-  redshift, `redshift` and the host keys `hostgal_specz`, `hostgal_photoz`, `hostgal_photoz_err` are set to NaN:
+  batch must carry the same keys because lcdata stacks them into one table), and the redshift keys (D7, a `NONE` model): `redshift` and the host keys `hostgal_specz`, `hostgal_photoz`, `hostgal_photoz_err` are set to NaN:
   parsnip 1.4.3 reads the host keys for every such model (a `KeyError` without them) but uses them only in its training
-  loss, or as an encoder input when `input_redshift` is also true, a combination this package rejects (step 3).
+  loss, or as an encoder input when `input_redshift` is also true, a combination this package rejects (D7).
 
 ---
 
@@ -187,10 +191,11 @@ ends in `.pt`.
   "n_bands": 1,
   "redshift": 0.0,
   "redshift_error": 0.0,
+  "redshift_source": "predicted",
   "classification": "<label with the highest probability>",
   "probability": 0.0,
   "all_probabilities": {"<label>": 0.0},
-  "warnings": ["<caveats for this result, e.g. the assumed redshift of D7; empty if none>"]
+  "warnings": ["<caveats for this result; empty if none>"]
 }
 ```
 
@@ -210,12 +215,12 @@ libraries; scientific Python packages often use `pooch` with Zenodo and a SHA-25
 the per-stage pipeline bucket.
 
 * **Repository:** the public Hugging Face model repository `Roman-Supernova-PIT/snpit-parsnip` (D21), holding the
-  model, its classifier, and a model card (training set, the model the classifier was trained on, the flux zero point of the training set, labels,
+  model, its classifier, and a model card (training set, the model the classifier was trained on, the flux zero point of the training set, the redshift requirement and redshift source (D7), `mwebv`, labels,
   library versions, the SHA-256 of each file). Named
   after the package rather than one model, because new models are new files and commits in the same repository. File
-  names carry the model's identity so a model and its classifier pair by name: `roman_epoch250_noz_sncosmo_filters.pt`
-  and `roman_epoch250_noz_sncosmo_filters_classifier.pkl` (the supplied `roman_parsnip_classifier.pkl`, renamed on
-  upload). Each published pair also gets a git tag on Hugging Face (`v<package version>`) for people; the package still
+  names carry the model's identity so a model and its classifier pair by name:
+  `roman_epoch245_noz_zp314_sncosmo_filters.pt` and `roman_epoch245_noz_zp314_sncosmo_filters_classifier.pkl` (the
+  supplied `roman_parsnip_classifier_multiclass.pkl`, renamed on upload). Each published pair also gets a git tag on Hugging Face (`v<package version>`) for people; the package still
   pins the full commit hash. **[OPEN]** the license of the artifacts.
 * **Defaults (added at build step 5, D23):** `hf://Roman-Supernova-PIT/snpit-parsnip/<file>@<full commit hash>` for
   the model and the classifier, both from the same commit. A commit's files never change, so the commit is the version.
@@ -234,11 +239,11 @@ files over its limit, and every model update would need a larger package release
 
 ---
 
-# 6. The Default Classifier (checked 2026-11-18)
+# 6. The Default Classifier (checked 2026-11-24)
 
-`parsnip-ref/roman_parsnip_classifier.pkl` (3.4 MB, SHA-256
-`a56ecba5ccd06d17afc1002fdcd5e5579c9d1f1753a6760247f6aa593bb556c0`), supplied by the user. Read without running its
-pickle (a restricted unpickler that imports nothing); it has not been loaded with `Classifier.load` yet.
+`Roman_Earlylc_Classifications/using_parsnip/roman_parsnip_classifier_multiclass.pkl` (3.5 MB, SHA-256
+`d8cd5758e4a8d1e6d81ac350d8b99a71281bd8e908cc843d3dcf7c51d0a6d8cc`), from the trainer's commit `e217dcd`. Read first
+without running its pickle (a restricted unpickler that imports nothing), then loaded with `Classifier.load`.
 
 | Property | Value |
 |---|---|
@@ -248,9 +253,9 @@ pickle (a restricted unpickler that imports nothing); it has not been loaded wit
 | Saved with | scikit-learn 1.9.0, LightGBM model format v4, numpy 2 (D10) |
 | Imports when loaded | only `parsnip`, `lightgbm`, `sklearn` and `numpy` classes |
 
-**Corrected 2026-11-19** (the 2026-11-18 statement was wrong): it was trained on `roman_epoch350`'s predictions
-(input redshift = `redshift_helio`, `mwebv` = 0, unscaled `FLUXCAL`); its features reproduce
-`roman_sundial_predictions_full.csv` to 1e-4. No classifier exists yet for `roman_epoch250_noz_sncosmo_filters.pt`. A
+Trained on the predictions of the model of section 7, from unscaled `FLUXCAL` with `mwebv` = 0 (confirmed by the user,
+2026-11-24). On the five SNe Ia of `parsnip-ref` all are classified SN1a (0.64 to 0.95), with predicted redshifts
+within 0.10 of the truth; on the trainer's `1019518.parquet` it gives the same result as the trainer's notebook. A
 classifier for another model, or trained on another flux scale, would load and run and be silently wrong, so any
 replacement pair is published together with the same two facts in the model card (section 5).
 
@@ -259,18 +264,19 @@ and the probabilities are an extrapolation. `n_observations` and `n_bands` in ea
 
 ---
 
-# 7. The Default Model (checked 2026-11-18)
+# 7. The Default Model (checked 2026-11-24)
 
-`parsnip-ref/roman_epoch250_noz_sncosmo_filters.pt` (4.75 MB, SHA-256
-`d062e64b443e15aedfc71d549aff44bfb9be9ceab97ba330a9fac9547e3d37db`). Read without running its pickle; it has not been
-loaded with `parsnip.load_model` yet.
+`Roman_Earlylc_Classifications/using_parsnip/roman_epoch245_noz_zp314_sncosmo_filters.pt` (4.76 MB, SHA-256
+`9d31dbb78f24af8feaa9e2484a8efb5f75a51ca912ee6fb62c4c259ea3e5695e`). Its weights differ from every earlier model (a new
+training run). It loads with `parsnip.load_model` and runs only with the parsnip fix of D26.
 
 | Setting | Value | Meaning here |
 |---|---|---|
 | format | `(settings, state_dict)` tuple, 50 tensors | what `parsnip.load_model` expects; no conversion (D9) |
 | `predict_redshift` / `input_redshift` | `True` / `False` | predicts its own redshift; needs none (D7, D16) |
 | `bands` | `f062, f087, f106, f129, f158, f184` | sncosmo built-in names; `F213` and `F146` are dropped (D13) |
-| `zeropoint` | `25.0` | the target of the flux scaling (D4) |
+| `zeropoint` | `31.4` | used by ParSNIP only to compute the `luminosity` feature (a constant offset); the input flux is not scaled (D4) |
+| `band_mw_extinctions` | non-zero | the Milky Way correction scales with `mwebv`, which is 0 (D25) |
 | `max_redshift` | `3.1` | upper end of the predicted redshift |
 | `time_window` / `time_pad` | `300` / `100` | grid points kept around the reference time; observations outside are cut by ParSNIP |
 | `model_version` | `2` | current for parsnip 1.4.3 |
@@ -287,7 +293,8 @@ This package builds no image; this section states what the Lambda in `snpit_phot
   `torch` wheels, this package installed from PyPI at a pinned version, built and pushed by CI with a pinned tag
   (images are never built by CDK). Without a `sncosmo` 3.14 wheel by then (D24), a build stage with a C compiler
   builds it and only the result is copied into the final image.
-* **Artifacts in the image** through the Hugging Face cache and `HF_HUB_OFFLINE=1` (section 5). No download at cold
+* **Artifacts in the image** through the Hugging Face cache and `HF_HUB_OFFLINE=1` (section 5). The README section "Running in a
+  container" shows the build steps, including a build-time check that fails if a file is not in the cache. No download at cold
   start: the function runs in a private subnet, and a download would go through the NAT gateway and depend on an
   outside service.
 * **Load once per container:** the handler builds `ParsnipEngine` outside the handler function and reuses it. Batching
@@ -317,6 +324,8 @@ This package builds no image; this section states what the Lambda in `snpit_phot
   (`python -m build`), check them (`twine check`), and upload with PyPI Trusted Publishing (OpenID Connect from GitHub
   Actions, no API token stored), first to TestPyPI, then to PyPI, from a protected GitHub environment. CI also builds
   and checks the distributions on every pull request. The action versions are pinned at build time.
+* **Blocked while D26 holds:** PyPI rejects a distribution whose dependencies include a direct URL (the fork), so
+  no release until astro-parsnip is fixed on PyPI **[OPEN]**. `twine check` and the CI build do not catch this.
 * **Prepared, not released (2026-11-19):** `release.yml` and the metadata are written and the distributions are built
   and checked in CI, but no release is made yet. Registering the trusted publishers is deferred to the first release;
   a pending publisher does not reserve the name on PyPI, so registering early would gain nothing.
@@ -333,13 +342,15 @@ This package builds no image; this section states what the Lambda in `snpit_phot
 * **Unit tests (pure core):** band normalization (every style of D6, unknown names), dropping unknown bands with a
   warning (D13), flux passed on unchanged whatever `zpt` (D4),
   light-curve validation (a single row accepted; no positive flux rejected, D22), URI parsing, result building with
-  redshift, hashes and counts, both output formats, the redshift rule of D7.
+  redshift, `redshift_source`, hashes and counts, both output formats; the redshift requirement read from the
+  settings (D7).
 * **I/O:** `S3Fetcher` with `moto`; `HuggingFaceFetcher` with a fake download function, including offline with a
   missing file (no live Hugging Face test, D23); `sha256_of` on a known file.
 * **`classify_batch` and the CLI:** against a fake `ClassifierEngine` with fixed probabilities and redshifts; a batch
   with one bad file (others still classified, exit 1); JSON Lines on stdout and nothing else (D14).
 * **Integration (slow, marked):** the real default model and classifier on `1004163.parquet` (all 140 rows), on its
-  first epoch only, and on a single row, checking that each gives a result with probabilities summing to 1.
+  first epoch only, and on a single row, checking that each gives a result with probabilities summing to 1; all five
+  reference SNe in one batch with a predicted redshift and no warning; a repeat run agrees.
 * `scratch/` (git-ignored) holds copies of the reference data and run scripts. `examples/example.py` and
   `examples/example.sh` are tracked.
 * Conda env `snpit-parsnip-classify` (Python 3.14). `ruff`, `mypy`, `pytest`, the shared pre-commit file, `ci.yml`
@@ -352,9 +363,7 @@ This package builds no image; this section states what the Lambda in `snpit_phot
 1. D10: the LightGBM minor version the classifier was saved with.
 2. The license of the artifacts on Hugging Face (section 5).
 3. Section 8: light-curve assembly upstream and the Lambda measurements (for `snpit_phot_aws`).
-4. D25: Milky Way extinction. `mwebv` is forced to 0 because the current model and classifier were trained without a
-   Milky Way correction. Revisit when the trainer provides the no-z model: if it was trained with each object's
-   `mwebv`, pass the file's value on (finite, 0 when absent) and require it from upstream.
+4. D26: no PyPI release while the dependency is the fork; whether to wait for upstream or publish otherwise.
 
 # 12. Build Order (after approval)
 

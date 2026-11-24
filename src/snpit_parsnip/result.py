@@ -5,6 +5,11 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+# Where a result's redshift comes from: predicted by ParSNIP, or given to the model.
+REDSHIFT_PREDICTED = "predicted"
+REDSHIFT_INPUT = "input"
+REDSHIFT_SOURCES: tuple[str, ...] = (REDSHIFT_PREDICTED, REDSHIFT_INPUT)
+
 
 class ResultError(ValueError):
     """A prediction that cannot be turned into a valid result."""
@@ -36,6 +41,7 @@ def build_result(
     n_bands: int,
     redshift: float,
     redshift_error: float | None,
+    redshift_source: str,
     probabilities: dict[str, float],
     warnings: list[str] | None = None,
 ) -> dict[str, Any]:
@@ -52,13 +58,15 @@ def build_result(
     n_observations, n_bands : int
         Rows and distinct bands that reached ParSNIP.
     redshift : float
-        ParSNIP's predicted redshift, or the input redshift for a model that takes one.
+        ParSNIP's predicted redshift, or the redshift given to a model that takes one.
     redshift_error : float or None
-        Uncertainty of the predicted redshift; None for an input redshift.
+        Uncertainty of the predicted redshift; None for a redshift given to the model.
+    redshift_source : str
+        One of `REDSHIFT_SOURCES`: ``"predicted"`` or ``"input"``.
     probabilities : dict of str to float
         Probability of each class, in the classifier's order.
     warnings : list of str, optional
-        Caveats that apply to this result, such as an assumed redshift; none by default.
+        Caveats that apply to this result; none by default.
 
     Returns
     -------
@@ -69,8 +77,14 @@ def build_result(
     Raises
     ------
     ResultError
-        If there are no probabilities, or a probability or redshift value is not finite.
+        If there are no probabilities, a probability or redshift value is not finite, or the
+        redshift source is unknown.
     """
+    if redshift_source not in REDSHIFT_SOURCES:
+        raise ResultError(
+            f"Unknown redshift source {redshift_source!r} for object {object_id!r}; "
+            f"expected one of {', '.join(REDSHIFT_SOURCES)}"
+        )
     if not probabilities:
         raise ResultError(f"No class probabilities for object {object_id!r}")
     clean_probabilities = {
@@ -90,6 +104,7 @@ def build_result(
         "n_bands": int(n_bands),
         "redshift": _finite(redshift, "redshift", object_id),
         "redshift_error": error,
+        "redshift_source": redshift_source,
         "classification": best_label,
         "probability": clean_probabilities[best_label],
         "all_probabilities": clean_probabilities,

@@ -3,10 +3,13 @@
 import pickle
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
 from astropy.table import Table
+
+from snpit_parsnip.result import REDSHIFT_PREDICTED
 
 MODEL_SUFFIX = ".pt"
 
@@ -31,6 +34,18 @@ class EngineError(RuntimeError):
     """A model or classifier that cannot be loaded or used."""
 
 
+class RedshiftRequirement(Enum):
+    """What a ParSNIP model needs to know about each light curve's redshift."""
+
+    NONE = "none"  # predicts its own redshift
+    REDSHIFT = "redshift"  # reads the redshift of each light curve
+    HOST_PHOTOZ = "host_photoz"  # reads a host photometric redshift and its error, predicts z
+
+
+# Requirements this version can serve; the others need a redshift input it does not have yet.
+SUPPORTED_REDSHIFT_REQUIREMENTS: tuple[RedshiftRequirement, ...] = (RedshiftRequirement.NONE,)
+
+
 @dataclass(frozen=True)
 class ModelSettings:
     """The model settings that preparing a light curve depends on.
@@ -39,13 +54,12 @@ class ModelSettings:
     ----------
     bands : tuple of str
         The model's bands, in its own spelling.
-    predicts_redshift : bool
-        True if the model predicts the redshift; False if it takes one as input (for now
-        always `snpit_parsnip.lightcurve.ASSUMED_REDSHIFT`).
+    redshift_requirement : RedshiftRequirement
+        What the model needs to know about each light curve's redshift.
     """
 
     bands: tuple[str, ...]
-    predicts_redshift: bool
+    redshift_requirement: RedshiftRequirement
 
 
 @dataclass(frozen=True)
@@ -55,16 +69,18 @@ class Prediction:
     Attributes
     ----------
     redshift : float
-        Predicted redshift, or the input redshift for a model that takes one (for now
-        always the assumed redshift).
+        Redshift predicted by ParSNIP.
     redshift_error : float or None
-        Uncertainty of the predicted redshift; None for an input redshift.
+        Uncertainty of the redshift; None for a redshift given to the model.
+    redshift_source : str
+        Where the redshift comes from: ``"predicted"`` (by ParSNIP) or ``"input"``.
     probabilities : dict of str to float
         Probability of each class, in the classifier's order.
     """
 
     redshift: float
     redshift_error: float | None
+    redshift_source: str
     probabilities: dict[str, float]
 
 
@@ -137,9 +153,14 @@ class ParsnipEngine(ClassifierEngine):
         # parsnip imports PyTorch, which is slow: import it only when an engine is loaded.
         import parsnip
 
-        self.model = self._load_model(parsnip)
-        self.classifier = self._load_classifier(parsnip)
-        return settings_from_model(self.model.settings, self.model_path)
+        model = self._load_model(parsnip)
+        # Check the model before unpickling the classifier, and keep neither if either fails, so
+        # a rejected model can never be used by classify().
+        settings = settings_from_model(model.settings, self.model_path)
+        classifier = self._load_classifier(parsnip)
+        self.model = model
+        self.classifier = classifier
+        return settings
 
     def classify(self, light_curves: list[Table]) -> tuple[dict[str, Prediction], dict[str, str]]:
         """Classify prepared light curves (see `ClassifierEngine.classify`)."""
@@ -171,9 +192,7 @@ class ParsnipEngine(ClassifierEngine):
             ) from error
 
         class_names = [str(name) for name in self.classifier.class_names]
-        results = predictions_by_object(
-            predictions, classifications, class_names, self.model.settings["predict_redshift"]
-        )
+        results = predictions_by_object(predictions, classifications, class_names)
         return results, failures
 
     def _load_model(self, parsnip: Any) -> Any:
@@ -219,27 +238,70 @@ def settings_from_model(settings: dict[str, Any], model_path: Path) -> ModelSett
     Raises
     ------
     EngineError
-        If a setting is missing, or the model needs a host-galaxy photometric redshift as
-        input (``predict_redshift`` and ``input_redshift`` both true), which is not supported.
+        If a setting is missing, or the model needs a redshift input (any requirement other
+        than `RedshiftRequirement.NONE`), which this version cannot provide.
     """
     missing = [key for key in ("bands", "predict_redshift") if key not in settings]
     if missing:
         raise EngineError(f"Model {model_path} has no setting(s) {', '.join(missing)}")
-    predicts_redshift = bool(settings["predict_redshift"])
-    needs_host_photoz = predicts_redshift and bool(settings.get("input_redshift", False))
-    if needs_host_photoz:
-        raise EngineError(
-            f"Model {model_path} needs a host-galaxy photometric redshift as input "
-            "(predict_redshift and input_redshift both true); this is not supported"
-        )
+    requirement = redshift_requirement(settings)
+    check_redshift_requirement(requirement, str(model_path))
     return ModelSettings(
         bands=tuple(str(band) for band in settings["bands"]),
-        predicts_redshift=predicts_redshift,
+        redshift_requirement=requirement,
     )
 
 
+def check_redshift_requirement(requirement: RedshiftRequirement, model: str) -> None:
+    """Fail if this version cannot give a model the redshift input it needs.
+
+    Parameters
+    ----------
+    requirement : RedshiftRequirement
+        The model's requirement.
+    model : str
+        The model, for the error message.
+
+    Raises
+    ------
+    EngineError
+        If the requirement is not in `SUPPORTED_REDSHIFT_REQUIREMENTS`.
+    """
+    if requirement not in SUPPORTED_REDSHIFT_REQUIREMENTS:
+        raise EngineError(
+            f"Model {model} needs a redshift input for every light curve (redshift "
+            f"requirement {requirement.value!r}); only models that predict their own redshift "
+            "are supported"
+        )
+
+
+def redshift_requirement(settings: dict[str, Any]) -> RedshiftRequirement:
+    """Return what a model needs to know about each light curve's redshift.
+
+    ParSNIP reads the redshift of every light curve unless ``predict_redshift`` is set; with
+    both ``predict_redshift`` and ``input_redshift`` set, it reads a host photometric redshift
+    and its error instead.
+
+    Parameters
+    ----------
+    settings : dict
+        The model's ``settings``, with at least ``predict_redshift``.
+
+    Returns
+    -------
+    RedshiftRequirement
+    """
+    predicts_redshift = bool(settings["predict_redshift"])
+    inputs_redshift = bool(settings.get("input_redshift", False))
+    if not predicts_redshift:
+        return RedshiftRequirement.REDSHIFT
+    if inputs_redshift:
+        return RedshiftRequirement.HOST_PHOTOZ
+    return RedshiftRequirement.NONE
+
+
 def predictions_by_object(
-    predictions: Table, classifications: Table, class_names: list[str], predicts_redshift: bool
+    predictions: Table, classifications: Table, class_names: list[str]
 ) -> dict[str, Prediction]:
     """Combine ParSNIP's prediction table and the classifier's table into one result per object.
 
@@ -251,30 +313,24 @@ def predictions_by_object(
         From ``Classifier.classify``: ``object_id`` and one probability column per class.
     class_names : list of str
         The classifier's classes, in its order.
-    predicts_redshift : bool
-        True to report ``predicted_redshift`` and its error; False for the input ``redshift``.
 
     Returns
     -------
     dict of str to Prediction
         By object id.
     """
-    redshifts: dict[str, tuple[float, float | None]] = {}
+    # Only models that predict their own redshift are loaded (see settings_from_model).
+    redshifts: dict[str, tuple[float, float]] = {}
     for row in predictions:
-        redshift_pair: tuple[float, float | None]
-        if predicts_redshift:
-            redshift_pair = (
-                float(row["predicted_redshift"]),
-                float(row["predicted_redshift_error"]),
-            )
-        else:
-            redshift_pair = (float(row["redshift"]), None)
-        redshifts[str(row["object_id"])] = redshift_pair
+        redshifts[str(row["object_id"])] = (
+            float(row["predicted_redshift"]),
+            float(row["predicted_redshift_error"]),
+        )
 
     results: dict[str, Prediction] = {}
     for row in classifications:
         object_id = str(row["object_id"])
         redshift, redshift_error = redshifts[object_id]
         probabilities = {name: float(row[name]) for name in class_names}
-        results[object_id] = Prediction(redshift, redshift_error, probabilities)
+        results[object_id] = Prediction(redshift, redshift_error, REDSHIFT_PREDICTED, probabilities)
     return results
