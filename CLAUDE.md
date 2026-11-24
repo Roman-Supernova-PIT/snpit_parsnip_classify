@@ -1,13 +1,15 @@
-# CLAUDE.md - snpit_parsnip_classify (Pointer)
+# CLAUDE.md - snpit_parsnip_classify
 
-Guidelines and design specs live in `../snpit_pipeline_design/snpit_parsnip_classify/`; workspace-wide rules are in
-`../snpit_pipeline_design/CLAUDE.md`. The repositories listed in `../snpit_pipeline_design/repos.txt` must be cloned
-as siblings of this one (`../snpit_pipeline_design/setup_workspace.sh` does it).
+The design of this package lives in this repository, under `.claude/`:
+- `.claude/PACKAGE_SCOPE.md`: purpose, hard constraints, build notes and commands
+- `.claude/design/001_classifier_cli.md`: design spec 001, the source of truth. Items marked **[OPEN]** are undecided:
+  ask the user rather than choosing.
+- `.claude/LOG.md`: logbook of findings and decisions, newest last. Append an entry for each decision or finding.
 
-Before doing any work in this repository, read:
-- `../snpit_pipeline_design/CLAUDE.md`
-- `../snpit_pipeline_design/snpit_parsnip_classify/PACKAGE_SCOPE.md` and the `design/` spec it names
+Before doing any work in this repository, read `.claude/PACKAGE_SCOPE.md` and the spec. If either is missing or cannot
+be read: STOP. Make no edits and run nothing beyond read-only inspection. Tell the user the design context is
+unavailable and ask how to proceed.
 
-If `../snpit_pipeline_design/` (or `snpit_parsnip_classify/` inside it) is missing, or any file above cannot be read:
-STOP. Make no edits and run nothing beyond read-only inspection. Tell the user the design context is unavailable and
-ask how to proceed.
+Workspace-wide rules (git workflow, and the numbered rules the spec cites, such as "Rule 6") are in
+`../snpit_pipeline_design/CLAUDE.md` when that repository is cloned as a sibling. Read it if present; it is optional.
+Where it and `.claude/` disagree, `.claude/` wins for this package.
