@@ -12,12 +12,7 @@ from astropy.table import Table
 from snpit_parsnip.bands import model_band_lookup
 from snpit_parsnip.engine import ClassifierEngine, ModelSettings, ParsnipEngine, Prediction
 from snpit_parsnip.fetch import FetchError, Fetchers, default_fetchers, sha256_of
-from snpit_parsnip.lightcurve import (
-    ASSUMED_REDSHIFT_WARNING,
-    LightCurveError,
-    observation_counts,
-    prepare_light_curve,
-)
+from snpit_parsnip.lightcurve import LightCurveError, observation_counts, prepare_light_curve
 from snpit_parsnip.result import ArtifactProvenance, ResultError, build_result
 from snpit_parsnip.uris import LocationError, file_name, parse_location
 
@@ -177,16 +172,11 @@ def run_batch(
         As in `classify_batch`.
     """
     model_lookup = model_band_lookup(list(settings.bands))
-    result_warnings: list[str] = []
-    if not settings.predicts_redshift:
-        # TEMPORARY: see snpit_parsnip.lightcurve.ASSUMED_REDSHIFT.
-        logger.warning("%s", ASSUMED_REDSHIFT_WARNING)
-        result_warnings.append(ASSUMED_REDSHIFT_WARNING)
     prepared: list[_PreparedInput] = []
     failures: dict[int, str] = {}
     for index, location in enumerate(light_curve_paths):
         try:
-            prepared.append(_prepare_input(index, location, settings, model_lookup, fetchers))
+            prepared.append(_prepare_input(index, location, model_lookup, fetchers))
         except (LocationError, FetchError, LightCurveError, _ReadError) as error:
             failures[index] = str(error)
 
@@ -201,9 +191,7 @@ def run_batch(
             failures[item.index] = "The engine returned no prediction for this light curve"
         else:
             try:
-                results[item.index] = _result_for(
-                    item, predictions[internal_id], provenance, result_warnings
-                )
+                results[item.index] = _result_for(item, predictions[internal_id], provenance)
             except ResultError as error:
                 failures[item.index] = str(error)
 
@@ -215,7 +203,6 @@ def run_batch(
 def _prepare_input(
     index: int,
     location: str,
-    settings: ModelSettings,
     model_lookup: dict[str, str],
     fetchers: Fetchers,
 ) -> _PreparedInput:
@@ -224,10 +211,7 @@ def _prepare_input(
     local_path = fetchers.fetch(parsed)
     table = _read_table(local_path, location)
     light_curve, messages = prepare_light_curve(
-        table,
-        model_lookup,
-        settings.predicts_redshift,
-        default_object_id=Path(file_name(parsed)).stem,
+        table, model_lookup, default_object_id=Path(file_name(parsed)).stem
     )
     for message in messages:
         logger.warning("%s: %s", location, message)
@@ -254,7 +238,6 @@ def _result_for(
     item: _PreparedInput,
     prediction: Prediction,
     provenance: ArtifactProvenance,
-    warnings: list[str],
 ) -> dict[str, Any]:
     """Build the result of one classified light curve."""
     n_observations, n_bands = observation_counts(item.light_curve)
@@ -266,6 +249,6 @@ def _result_for(
         n_bands=n_bands,
         redshift=prediction.redshift,
         redshift_error=prediction.redshift_error,
+        redshift_source=prediction.redshift_source,
         probabilities=prediction.probabilities,
-        warnings=warnings,
     )

@@ -6,7 +6,6 @@ from astropy.table import MaskedColumn, Table
 
 from snpit_parsnip.bands import model_band_lookup
 from snpit_parsnip.lightcurve import (
-    ASSUMED_REDSHIFT,
     HOST_REDSHIFT_KEYS,
     MWEBV,
     LightCurveError,
@@ -28,13 +27,8 @@ def make_table(rows=None, **meta):
     return table
 
 
-def prepare(table, predicts_redshift=True):
-    return prepare_light_curve(
-        table,
-        LOOKUP,
-        predicts_redshift=predicts_redshift,
-        default_object_id="file_stem",
-    )
+def prepare(table):
+    return prepare_light_curve(table, LOOKUP, default_object_id="file_stem")
 
 
 # A valid light curve
@@ -125,23 +119,12 @@ def test_metadata_keys_are_the_same_whatever_the_input_metadata():
     assert list(bare.meta) == list(full.meta)
 
 
-def test_a_redshift_predicting_model_gets_no_redshift_even_if_one_is_given():
-    light_curve, _ = prepare(make_table(redshift_final=2.3), predicts_redshift=True)
+@pytest.mark.parametrize("meta", [{}, {"redshift_final": 2.3}, {"redshift_final": "unknown"}])
+def test_no_redshift_is_given_to_the_model_whatever_the_metadata(meta):
+    light_curve, _ = prepare(make_table(**meta))
     assert math.isnan(light_curve.meta["redshift"])
     for key in HOST_REDSHIFT_KEYS:
         assert math.isnan(light_curve.meta[key])
-
-
-def test_the_assumed_redshift_is_one():
-    # TEMPORARY placeholder; this test goes when the hard-coded redshift is removed.
-    assert ASSUMED_REDSHIFT == 1.0
-
-
-@pytest.mark.parametrize("meta", [{}, {"redshift_final": 2.3}, {"redshift_final": "unknown"}])
-def test_a_model_needing_a_redshift_gets_the_assumed_one_whatever_the_metadata(meta):
-    light_curve, _ = prepare(make_table(**meta), predicts_redshift=False)
-    assert light_curve.meta["redshift"] == ASSUMED_REDSHIFT
-    assert not any(key in light_curve.meta for key in HOST_REDSHIFT_KEYS)
 
 
 # Dropped rows (warnings)

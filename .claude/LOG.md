@@ -211,3 +211,40 @@
   brightest row in a model band.
 - **Built:** `tests/test_integration.py` (7 tests, marker `integration`). With the converted epoch350 and
   `roman_parsnip_classifier.pkl` all 7 pass locally in about 10 s, including the single-row light curve (D22).
+
+### 2026-11-24 (later): the no-z model and its classifiers; parsnip fork
+
+- **Found in `Roman_Earlylc_Classifications` (commit `e217dcd`):** a newly trained no-z model
+  `using_parsnip/roman_epoch245_noz_zp314_sncosmo_filters.pt` (`predict_redshift` true, `input_redshift` false, sncosmo
+  bands, `zeropoint` 31.4) with two classifiers, `roman_parsnip_classifier_multiclass.pkl` (the 9 labels of D8) and
+  `roman_parsnip_classifier_1aonly.pkl` (`SN1a`, `Other`). The top-level `roman_noz_epoch250_parsnip.pt` has the same
+  weights as the old `roman_epoch250_noz` with `roman::` band names; `old_files/roman_parsnip_classifier.pkl` is the
+  epoch350 classifier. The pickles import only parsnip, lightgbm, sklearn, numpy and torch storage classes.
+- **Checked:** with the parsnip fix, the CLI classifies all five reference SNe Ia as SN1a with both classifiers
+  (multiclass 0.64 to 0.95), predicted redshifts within 0.10 of the truth (quoted errors about 0.01, too small), no
+  warnings; `1019518` gives the trainer's notebook result (1a-only 0.98677). `zeropoint` enters ParSNIP only in the
+  `luminosity` feature, so 31.4 is a constant offset that the classifier was trained with.
+- **Decided (user):** the multiclass classifier is the default (D18); the trainer confirmed both classifiers were
+  trained on this model's predictions from unscaled `FLUXCAL` with `mwebv` = 0 (D25 kept); update the spec, remove the
+  z = 1 hard-coding and move the integration tests to the new pair.
+- **Decided (user):** fork parsnip to `benjaminrose/parsnip`, apply the one-line fix (`extra_input_data = []`), and
+  depend on that commit until PyPI is fixed (D26). Done: branch `fix-extra-input-data` (commit `b6f52f5`, on upstream
+  `main`, which differs from v1.4.3 only in CI files). `pip install -e .` does not replace an installed astro-parsnip
+  1.4.3 (same version); `pip install --force-reinstall --no-deps` with the URL does.
+- **Raised, [OPEN]:** PyPI rejects uploads with direct-URL dependencies, so D26 blocks the PyPI release. Also open:
+  what a model with `input_redshift` true does once z = 1 is gone (D7).
+
+### 2026-11-24 (later, 2): redshift requirement; z = 1 removed
+
+- **Decided (user):** design now for models that take a redshift later, without building the input: the engine names
+  each model's `RedshiftRequirement` (`NONE`, `REDSHIFT`, `HOST_PHOTOZ`) and loads only `NONE`; the redshift input
+  comes later as an optional argument of `classify_batch` (additive). Considered: reading `redshift_final` now (ties
+  the package to one source before the source is known).
+- **Decided (user):** `redshift_source` in every result now (`"predicted"`, later `"input"`), so consumers handle it
+  before it varies. Corrected while writing: a `HOST_PHOTOZ` model still predicts its redshift, so the source has two
+  values, not three.
+- **Found (parsnip source):** every model with `predict_redshift` false reads `meta['redshift']`, whatever
+  `input_redshift` is, so `REDSHIFT` is defined by `predict_redshift` false.
+- **Built:** `ASSUMED_REDSHIFT` and its warning removed; `prepare_light_curve` lost `predicts_redshift`; the redshift
+  keys are set only in `_parsnip_metadata`. 163 unit tests pass; the 7 integration tests pass with the no-z pair;
+  `roman_epoch350` is rejected at load (exit 1, requirement `redshift`).

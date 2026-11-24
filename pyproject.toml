@@ -31,7 +31,9 @@ classifiers = [
 ]
 # scikit-learn, lightgbm and numpy are pinned to the versions the classifier pickle was saved with.
 dependencies = [
-    "astro-parsnip",
+    # Fork of astro-parsnip 1.4.3 with the fix for models with input_redshift false (pinned commit);
+    # back to the PyPI release once upstream ships the fix. PyPI rejects uploads with this reference.
+    "astro-parsnip @ git+https://github.com/benjaminrose/parsnip.git@b6f52f50515f5877122b806cd613c1b3a15d3a9f",
     "astropy",
     "boto3",
     "huggingface_hub",

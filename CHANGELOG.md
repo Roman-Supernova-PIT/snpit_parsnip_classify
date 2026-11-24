@@ -4,7 +4,24 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Models are classified by their redshift requirement (`RedshiftRequirement`: `NONE`, `REDSHIFT`, `HOST_PHOTOZ`,
+  read from `predict_redshift` and `input_redshift`); only `NONE` (the model predicts its own redshift) is loaded,
+  the others are rejected with an `EngineError` naming the requirement. `ModelSettings.predicts_redshift` is replaced
+  by `redshift_requirement`.
+- Removed the temporary z = 1.0 for models that take the redshift as input (`ASSUMED_REDSHIFT` and its warning).
+  `prepare_light_curve` no longer takes `predicts_redshift`.
+- `astro-parsnip` comes from the fork `benjaminrose/parsnip` at commit `b6f52f5` (1.4.3 plus the fix for models
+  with `input_redshift` false) until PyPI has the fix. PyPI does not accept this dependency, so no release can be
+  uploaded meanwhile.
+- The default pair for the integration tests is the no-z model `roman_epoch245_noz_zp314_sncosmo_filters.pt` with
+  `roman_parsnip_classifier_multiclass.pkl`; the tests check that every redshift is predicted, without warnings.
+
 ### Added
+- README section "Running in a container": download the pinned model and classifier into a Hugging Face
+  cache at image build time, run with `HF_HUB_OFFLINE=1`, and fail the build if a file is missing.
+- `redshift_source` in every result (`"predicted"`, or `"input"` for a redshift given to the model) after
+  `redshift_error`.
 - Integration tests (`pytest -m integration`) with the real model and classifier on the reference light curves: every
   input, the first epoch and a single row of `1004163` give valid results; repeat runs agree; the CLI prints one JSON
   line per input. Skipped unless `SNPIT_PARSNIP_TEST_MODEL`, `SNPIT_PARSNIP_TEST_CLASSIFIER` and

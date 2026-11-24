@@ -10,25 +10,14 @@ from snpit_parsnip.bands import normalize_band, split_by_model_bands
 
 REQUIRED_COLUMNS: tuple[str, ...] = ("mjd", "band", "flux", "flux_err")
 
-# TEMPORARY. The only classifier available was trained on a model that takes the redshift as
-# input, and the pipeline has no redshift for a transient, so every light curve given to such a
-# model is placed at this redshift. Classifications of objects far from it are unreliable.
-# Remove once a model that predicts its own redshift has a matching classifier.
-ASSUMED_REDSHIFT: float = 1.0
-
 # Milky Way E(B-V) sent to ParSNIP for every light curve, whatever the file's ``mwebv``. The
-# available model and classifier were trained without a Milky Way correction (mwebv = 0), so
-# the features match training only with 0. Open question: a new model may be trained with it.
+# model and classifier were trained without a Milky Way correction (mwebv = 0), so the features
+# match training only with 0. A future model trained with the correction would change this.
 MWEBV: float = 0.0
-ASSUMED_REDSHIFT_WARNING: str = (
-    f"redshift fixed at z={ASSUMED_REDSHIFT} for every light curve (temporary placeholder: the "
-    "model needs an input redshift and none is available); classifications of objects far "
-    f"from z={ASSUMED_REDSHIFT} are unreliable"
-)
 
 # ParSNIP reads these host-galaxy keys from every light curve of a model that predicts its own
 # redshift. They feed only its training loss, or an encoder input when `input_redshift` is also
-# set, which this package does not support.
+# set, which the engine does not load yet.
 HOST_REDSHIFT_KEYS: tuple[str, ...] = ("hostgal_specz", "hostgal_photoz", "hostgal_photoz_err")
 
 
@@ -39,7 +28,6 @@ class LightCurveError(ValueError):
 def prepare_light_curve(
     table: Table,
     model_lookup: dict[str, str],
-    predicts_redshift: bool,
     default_object_id: str,
 ) -> tuple[Table, list[str]]:
     """Validate an input table and build the light curve ParSNIP reads.
@@ -53,12 +41,10 @@ def prepare_light_curve(
     ----------
     table : astropy.table.Table
         One object's observations: ``mjd``, ``band``, ``flux``, ``flux_err``, and optional
-        metadata ``name``. A ``mwebv`` in the metadata is ignored (see `MWEBV`).
+        metadata ``name``. A ``mwebv`` in the metadata is ignored (see `MWEBV`), and so is any
+        redshift: the model predicts its own.
     model_lookup : dict of str to str
         The model's bands, from `snpit_parsnip.bands.model_band_lookup`.
-    predicts_redshift : bool
-        The model's ``predict_redshift`` setting. If False, the redshift is set to
-        `ASSUMED_REDSHIFT` (temporary; any redshift in the metadata is ignored).
     default_object_id : str
         Object id to use when the metadata has no ``name``, usually the file stem.
 
@@ -106,7 +92,7 @@ def prepare_light_curve(
     light_curve = Table(
         {"time": mjd[keep], "flux": flux[keep], "fluxerr": flux_err[keep], "band": kept_bands}
     )
-    light_curve.meta = _parsnip_metadata(table.meta, predicts_redshift, default_object_id)
+    light_curve.meta = _parsnip_metadata(table.meta, default_object_id)
     return light_curve, messages
 
 
@@ -165,9 +151,7 @@ def _normalized_bands(table: Table) -> list[str]:
     return normalized
 
 
-def _parsnip_metadata(
-    input_meta: dict[str, Any], predicts_redshift: bool, default_object_id: str
-) -> dict[str, Any]:
+def _parsnip_metadata(input_meta: dict[str, Any], default_object_id: str) -> dict[str, Any]:
     """Build the metadata ParSNIP reads: object id, Milky Way E(B-V) and the redshift keys."""
     name = input_meta.get("name")
     has_name = name is not None and str(name).strip() != ""
@@ -176,12 +160,9 @@ def _parsnip_metadata(
     # Fixed for every light curve to match training; see MWEBV.
     meta["mwebv"] = MWEBV
 
-    if predicts_redshift:
-        # No redshift is assumed (the model predicts its own); see HOST_REDSHIFT_KEYS.
-        meta["redshift"] = math.nan
-        for key in HOST_REDSHIFT_KEYS:
-            meta[key] = math.nan
-    else:
-        # TEMPORARY: see ASSUMED_REDSHIFT. The caller warns once per batch.
-        meta["redshift"] = ASSUMED_REDSHIFT
+    # The only place the redshift keys are set. The engine loads only models that predict their
+    # own redshift, so none is given; a future redshift input would be set here.
+    meta["redshift"] = math.nan
+    for key in HOST_REDSHIFT_KEYS:
+        meta[key] = math.nan
     return meta

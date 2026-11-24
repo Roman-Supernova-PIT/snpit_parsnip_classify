@@ -6,11 +6,10 @@ published on PyPI as `roman_snpit_parsnip`. Part of the Roman Supernova Project 
 
 Under development.
 
-> **Temporary: every light curve is classified at redshift z = 1.** The only classifier available matches a model
-> that takes the redshift as input (`roman_epoch350`), and the pipeline has no redshift for a transient yet. With such
-> a model the package fixes z = 1.0, prints a warning to stderr and lists it under `warnings` in every result.
-> Classifications of objects far from z = 1 are unreliable. This goes away once a model that predicts its own redshift
-> has a matching classifier.
+The model must predict its own redshift: a model that needs a redshift for each light curve is rejected when it is
+loaded. Each result reports the redshift with `redshift_source` (`"predicted"`; `"input"` is reserved for models that
+take a redshift, once they are supported). The quoted `redshift_error` is ParSNIP's own and underestimates the scatter
+of the predicted redshifts.
 
 ## Installation
 
@@ -21,6 +20,64 @@ compiles them from source: a C compiler must be installed (Xcode Command Line To
 conda env create -f environment.yml
 conda activate snpit-parsnip-classify
 ```
+
+`astro-parsnip` is installed from a fork at a pinned commit
+([benjaminrose/parsnip](https://github.com/benjaminrose/parsnip), branch `fix-extra-input-data`) until a release on
+PyPI can run models that predict their own redshift, so `git` is needed to install. pip does not replace an
+`astro-parsnip` 1.4.3 that is already installed from PyPI (same version); replace it with:
+
+```bash
+pip install --force-reinstall --no-deps "astro-parsnip @ git+https://github.com/benjaminrose/parsnip.git@b6f52f50515f5877122b806cd613c1b3a15d3a9f"
+```
+
+## Running in a container
+
+In a container (AWS Lambda, ECS, a batch job) the model and classifier are downloaded from Hugging Face **once, when
+the image is built**, and stored in the image as a Hugging Face cache. At run time `HF_HUB_OFFLINE=1` stops every
+network call: a model given as `hf://<repo>/<file>@<full commit hash>` is read from the cache in the image, so a new
+container never downloads it. Pin the full 40-character commit hash, which lets the lookup go straight to the cached
+file; a branch or tag name needs the network to resolve. If a file is missing from the image, classification fails at
+once with a clear error instead of trying to download it.
+
+A sketch of the steps (not a tested Dockerfile; adapt the base image and install steps):
+
+```dockerfile
+FROM public.ecr.aws/lambda/python:3.14
+
+# A C compiler builds sncosmo and extinction (no Python 3.14 wheels); git installs astro-parsnip from its fork.
+RUN dnf install -y gcc git && dnf clean all
+RUN pip install torch --index-url https://download.pytorch.org/whl/cpu
+RUN pip install "roman-snpit-parsnip @ git+https://github.com/Roman-Supernova-PIT/snpit_parsnip_classify.git@<release tag>"
+
+# Download the model and classifier into a cache inside the image, pinned to one commit.
+ARG HF_REPO=Roman-Supernova-PIT/snpit-parsnip
+ARG HF_REVISION=<full commit hash>
+ENV HF_HUB_CACHE=/opt/hf-cache
+RUN hf download "$HF_REPO" \
+      roman_epoch245_noz_zp314_sncosmo_filters.pt \
+      roman_epoch245_noz_zp314_sncosmo_filters_classifier.pkl \
+      --revision "$HF_REVISION" --cache-dir "$HF_HUB_CACHE"
+
+# From here on, no network access to Hugging Face.
+ENV HF_HUB_OFFLINE=1
+
+# Fail the build if a file is not in the cache.
+RUN python -c "from huggingface_hub import hf_hub_download as get; \
+[get('$HF_REPO', f, revision='$HF_REVISION') for f in \
+('roman_epoch245_noz_zp314_sncosmo_filters.pt', 'roman_epoch245_noz_zp314_sncosmo_filters_classifier.pkl')]"
+```
+
+Then point the classifier at the cached files with the same pinned URIs:
+
+```bash
+snpit-parsnip-classify \
+  --model "hf://Roman-Supernova-PIT/snpit-parsnip/roman_epoch245_noz_zp314_sncosmo_filters.pt@<full commit hash>" \
+  --classifier "hf://Roman-Supernova-PIT/snpit-parsnip/roman_epoch245_noz_zp314_sncosmo_filters_classifier.pkl@<full commit hash>" \
+  lightcurve.parquet
+```
+
+The image tag then pins the code and the model together: a new model means a new commit hash, and a new image. The
+same works with plain files copied into the image and passed as local paths (`--model /opt/model/<file>.pt`).
 
 ## Tests
 

@@ -1,11 +1,11 @@
 import logging
+import math
 
 import pytest
 
 from snpit_parsnip.classify import load_engine, run_batch
-from snpit_parsnip.engine import EngineError, ModelSettings
+from snpit_parsnip.engine import EngineError
 from snpit_parsnip.fetch import FetchError, Fetchers, LocalFetcher, sha256_of
-from snpit_parsnip.lightcurve import ASSUMED_REDSHIFT, ASSUMED_REDSHIFT_WARNING
 from snpit_parsnip.result import ArtifactProvenance
 from snpit_parsnip.uris import LocationError, S3Object
 from tests.fakes import (
@@ -20,9 +20,6 @@ from tests.fakes import (
 PROVENANCE = ArtifactProvenance(
     model="m.pt", model_sha256="aa", classifier="c.pkl", classifier_sha256="bb"
 )
-
-
-INPUT_REDSHIFT_SETTINGS = ModelSettings(bands=DEFAULT_SETTINGS.bands, predicts_redshift=False)
 
 
 def run(paths, engine=None, fetchers=None, settings=DEFAULT_SETTINGS):
@@ -52,6 +49,7 @@ def test_a_result_carries_counts_redshift_provenance_and_classification(tmp_path
     assert result["n_bands"] == 2
     assert result["redshift"] == 1.5
     assert result["redshift_error"] == 0.25
+    assert result["redshift_source"] == "predicted"
     assert result["model_sha256"] == "aa"
     assert result["classifier"] == "c.pkl"
     assert result["classification"] == "SN1a"
@@ -183,23 +181,16 @@ def test_load_engine_reports_a_bad_location():
         load_engine("ftp://host/m.pt", "c.pkl", local_fetchers(), lambda m, c: FakeEngine())
 
 
-# The assumed redshift (TEMPORARY)
+# Redshift
 
 
-def test_an_input_redshift_model_warns_once_and_flags_every_result(tmp_path, caplog):
-    paths = [write_light_curve(tmp_path / f"{index}.parquet") for index in range(2)]
-    engine = FakeEngine(INPUT_REDSHIFT_SETTINGS)
+def test_no_redshift_is_given_to_the_model_and_no_warning_is_raised(tmp_path, caplog):
+    path = write_light_curve(tmp_path / "lc.parquet", redshift_final=2.3)
+    engine = FakeEngine()
     with caplog.at_level(logging.WARNING, logger="snpit_parsnip"):
-        results, failures = run(paths, engine=engine, settings=INPUT_REDSHIFT_SETTINGS)
-    assert failures == []
-    assert caplog.messages.count(ASSUMED_REDSHIFT_WARNING) == 1
-    assert all(result["warnings"] == [ASSUMED_REDSHIFT_WARNING] for result in results)
-    assert all(lc.meta["redshift"] == ASSUMED_REDSHIFT for lc in engine.batches[0])
-
-
-def test_a_redshift_predicting_model_has_no_warning(tmp_path, caplog):
-    path = write_light_curve(tmp_path / "lc.parquet")
-    with caplog.at_level(logging.WARNING, logger="snpit_parsnip"):
-        [result], _ = run([path])
+        [result], _ = run([path], engine=engine)
     assert result["warnings"] == []
-    assert ASSUMED_REDSHIFT_WARNING not in caplog.messages
+    # The only warning is the dropped F213 row.
+    assert len(caplog.messages) == 1
+    assert "dropped row(s) in bands" in caplog.messages[0]
+    assert math.isnan(engine.batches[0][0].meta["redshift"])
